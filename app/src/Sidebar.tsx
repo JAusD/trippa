@@ -70,7 +70,7 @@ export function Sidebar(p: Props) {
       <div className="side-scroll">
         {detail ? (
           <>
-            {!ed?.draft && <button className="back" onClick={() => p.onSelect(null)}>← Zur Liste</button>}
+            {!ed?.draft && <button className="back" onClick={() => p.onSelect(null)} title="Esc">← Zur Liste <span className="kbd">Esc</span></button>}
             {detail}
           </>
         ) : tab === "days" ? (

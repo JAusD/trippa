@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useDraggable } from "./drag";
 import type { TripBundle } from "@trippa/shared/browser";
 import { Icon } from "./icons";
@@ -32,6 +33,8 @@ interface Props {
   onStayFilter: (f: StayFilter) => void;
   poiCount: number;
   stayCount: number;
+  /** Bei eingeklappter Titelleiste: Reise, Kartenanbieter usw. hinter dem Karten-Icon. */
+  settings?: React.ReactNode;
 }
 
 /** Kleines Overlay oben links über der Karte: Filter für Sehenswürdigkeiten bzw. Plätze, einklappbar. */
@@ -39,8 +42,10 @@ export function FilterOverlay(p: Props) {
   const { bundle, tab } = p;
   const filterable = tab === "pois" || tab === "sleep";
   const active = tab === "pois" ? activePoiFilters(bundle, p.poiFilter) : tab === "sleep" ? activeStayFilters(bundle, p.stayFilter) : 0;
-  const { ref, pos, onGrip, reset } = useDraggable("trippa.filterPos", filterable || p.showTabs);
-  if (!filterable && !p.showTabs) return null;
+  const visible = filterable || p.showTabs || !!p.settings;
+  const { ref, pos, onGrip, reset } = useDraggable("trippa.filterPos", visible);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  if (!visible) return null;
   return (
     <div ref={ref} className={`overlay filter-overlay${p.open && filterable ? " open" : ""}`} style={pos ? { left: pos.x, top: pos.y, maxHeight: `calc(100% - ${pos.y + 10}px)` } : undefined}>
       <div className="ov-head">
@@ -60,7 +65,14 @@ export function FilterOverlay(p: Props) {
             <span className="chev">{p.open ? "▴" : "▾"}</span>
           </button>
         )}
+        {p.settings && (
+          <button className={`ov-icon${settingsOpen ? " on" : ""}`} onClick={() => setSettingsOpen(!settingsOpen)}
+            title="Reise und Karte" aria-label="Reise und Karte" aria-expanded={settingsOpen}>
+            <Icon name="layers" size={17} />
+          </button>
+        )}
       </div>
+      {p.settings && settingsOpen && <div className="ov-body ov-settings">{p.settings}</div>}
       {p.open && tab === "pois" && <PoiFilters {...p} />}
       {p.open && tab === "sleep" && <StayFilters {...p} />}
     </div>

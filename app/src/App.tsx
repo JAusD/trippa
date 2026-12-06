@@ -41,6 +41,8 @@ export function App() {
   // Seitenleiste und Filter-Overlay: auf-/zuklappbar, Zustand bleibt gespeichert
   const [sideOpen, setSideOpenRaw] = useState(saved("side") !== "zu");
   const [filterOpen, setFilterOpenRaw] = useState(saved("filter") !== "zu");
+  const [topOpen, setTopOpenRaw] = useState(saved("top") !== "zu");
+  const setTopOpen = (o: boolean) => { setTopOpenRaw(o); save("top", o ? "auf" : "zu"); };
   const setSideOpen = (o: boolean) => { setSideOpenRaw(o); save("side", o ? "auf" : "zu"); };
   const setFilterOpen = (o: boolean) => { setFilterOpenRaw(o); save("filter", o ? "auf" : "zu"); };
 
@@ -147,13 +149,18 @@ export function App() {
     setPicking(false);
   }
 
-  // Esc schließt die Infokarte über der Karte
+  // Esc schließt die Ortskarte: in der Seitenleiste „zurück zur Liste“, sonst die Infokarte über der Karte.
+  // Nicht beim Bearbeiten (Formular) und nicht, während ein Eingabefeld den Fokus hat.
   useEffect(() => {
-    if (sideOpen || !selection || picking) return;
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setSelection(null); };
+    if (!selection || picking || draft) return;
+    const k = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.key !== "Escape" || (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      setSelection(null);
+    };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [sideOpen, selection, picking]);
+  }, [selection, picking, draft]);
 
   // Esc bricht den Positionsmodus ab
   useEffect(() => {
@@ -186,33 +193,50 @@ export function App() {
     } : undefined,
   } : null;
 
+  // Bausteine der Titelleiste; bei eingeklappter Leiste stehen sie im Filter-Overlay hinter dem Karten-Icon
+  const tripSelect = trips.length > 0 && (
+    <select className="trip-select" value={tripId ?? ""} onChange={(e) => setTripId(e.target.value)} aria-label="Reise">
+      {trips.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+    </select>
+  );
+  const mapSelect = (
+    <select className="map-select" value={providerId} aria-label="Karte"
+      onChange={(e) => { setProviderId(e.target.value); save("map", e.target.value); setNotice(undefined); }}>
+      {PROVIDERS.filter((p) => p.available).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+    </select>
+  );
+  const account = dataMode === "lokal" ? (
+    <span className="mode" title="Daten aus dem Ordner data/ (ohne Firestore)">lokal</span>
+  ) : user ? (
+    <button className="btn ghost" onClick={() => logout()} title={user.email ?? ""}>Abmelden</button>
+  ) : null;
+  const showTop = topOpen || !bundle;
+  const settings = showTop ? undefined : (
+    <>
+      <label className="set-row"><span>Karte</span>{mapSelect}</label>
+      {tripSelect && <label className="set-row"><span>Reise</span>{tripSelect}</label>}
+      <div className="set-row"><span>Daten</span>{account}</div>
+      <button className="link-btn" onClick={() => setTopOpen(true)}>Titelleiste wieder einblenden</button>
+    </>
+  );
+
   const needsLogin = dataMode === "firestore" && authReady && !user;
 
   return (
     <div className="app">
-      <header className="topbar">
+      {showTop && <header className="topbar">
         <div className="brand">Trippa</div>
-        {trips.length > 0 && (
-          <select className="trip-select" value={tripId ?? ""} onChange={(e) => setTripId(e.target.value)} aria-label="Reise">
-            {trips.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-        )}
+        {tripSelect}
         {bundle && (
           <span className="vehicle" title="Fahrzeug">
             {de(bundle.trip.vehicle.lengthM)} m · {de(bundle.trip.vehicle.heightM)} m hoch · {de(bundle.trip.vehicle.weightT)} t{bundle.trip.vehicle.dog ? " · mit Hund" : ""}
           </span>
         )}
         <div className="spacer" />
-        <select className="map-select" value={providerId} aria-label="Karte"
-          onChange={(e) => { setProviderId(e.target.value); save("map", e.target.value); setNotice(undefined); }}>
-          {PROVIDERS.filter((p) => p.available).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-        {dataMode === "lokal" ? (
-          <span className="mode" title="Daten aus dem Ordner data/ (ohne Firestore)">lokal</span>
-        ) : user ? (
-          <button className="btn ghost" onClick={() => logout()} title={user.email ?? ""}>Abmelden</button>
-        ) : null}
-      </header>
+        {mapSelect}
+        {account}
+        {bundle && <button className="top-toggle" onClick={() => setTopOpen(false)} title="Titelleiste einklappen (Karte und Reise dann im Filterfeld)" aria-label="Titelleiste einklappen">▴</button>}
+      </header>}
 
       {picking && <div className="notice pick">In die Karte klicken, um die Position zu setzen. <button className="link-btn" onClick={() => setPicking(false)}>Abbrechen</button></div>}
       {notice && <div className="notice" onClick={() => setNotice(undefined)}>{notice}</div>}
@@ -241,7 +265,7 @@ export function App() {
           </button>
           <FilterOverlay bundle={bundle} tab={tab} onTab={changeTab} open={filterOpen} onOpen={setFilterOpen} showTabs={!sideOpen}
             poiFilter={poiFilter!} onPoiFilter={setPoiFilter} stayFilter={stayFilter!} onStayFilter={setStayFilter}
-            poiCount={pois.length} stayCount={stays.length} />
+            poiCount={pois.length} stayCount={stays.length} settings={settings} />
           {!sideOpen && selection && !draft && (
             <InfoCard onClose={() => setSelection(null)}><DetailCard {...sideProps} /></InfoCard>
           )}
