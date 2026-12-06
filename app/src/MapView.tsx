@@ -94,8 +94,13 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
         l.textContent = label;
         el.appendChild(l);
       }
-      el.style.zIndex = String(z);
-      markers.current.push(new maplibregl.Marker({ element: el }).setLngLat([lon, lat]).addTo(m));
+      // MapLibre positioniert das äußere Element per `transform`. Gestaltung und Vergrößerung (scale)
+      // gehören deshalb auf das innere Element, sonst verrutscht der Marker beim Zoomen und Verschieben.
+      const outer = document.createElement("div");
+      outer.className = "mk-anchor";
+      outer.appendChild(el);
+      outer.style.zIndex = String(z);
+      markers.current.push(new maplibregl.Marker({ element: outer }).setLngLat([lon, lat]).addTo(m));
     };
 
     // Sehenswürdigkeiten: Kreis, Größe = Priorität, Farbe + Icon = erste Kategorie

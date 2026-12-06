@@ -119,8 +119,10 @@ code { font-size: 12px; background: var(--paper-2); padding: 1px 4px; border-rad
 .am.unk { color: var(--ink-2); opacity: .55; }
 
 /* ---------- Kartenmarker ----------
-   Achtung: MapLibre positioniert Marker über `transform`. Vergrößern deshalb nur mit `scale`. */
-.mk { cursor: pointer; }
+   .mk-anchor ist das Element, das MapLibre per `transform` positioniert: dort nichts gestalten.
+   Größe, Farbe und `scale` nur auf dem inneren .mk. */
+.mk-anchor { line-height: 0; }
+.mk { cursor: pointer; position: relative; }
 .mk-poi { --c: #6d6d6d; border-radius: 50%; background: var(--c); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; transition: scale .12s; }
 .mk-poi:hover { scale: 1.15; }
 .mk-poi.prio-Must { border-width: 3px; }
@@ -130,7 +132,7 @@ code { font-size: 12px; background: var(--paper-2); padding: 1px 4px; border-rad
 .zlow .mk-poi.prio-Could { scale: .7; }
 .zlow .mk-poi svg { opacity: .9; }
 
-.mk-stay { --c: #6d6d6d; width: 22px; height: 22px; } /* kein position: MapLibre setzt absolute */
+.mk-stay { --c: #6d6d6d; width: 22px; height: 22px; }
 .mk-stay .dia { position: absolute; inset: 2px; transform: rotate(45deg); background: var(--c); border: 2px solid #fff; border-radius: 3px; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
 .mk-stay .dia-ico { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .mk-stay.top .dia { border-color: #f5c518; }
