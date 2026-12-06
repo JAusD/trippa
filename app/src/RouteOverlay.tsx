@@ -13,28 +13,56 @@ interface Props {
 }
 
 /** Overlay unten rechts: Routenvarianten (Anbieter × Gewicht) wählen, berechnen und vergleichen. */
-export function RouteOverlay({ bundle, routes: r, selectedDay, canSave }: Props) {
-  const [open, setOpenRaw] = useState(localStorage.getItem("trippa.routeOpen") !== "zu");
-  const setOpen = (o: boolean) => { setOpenRaw(o); localStorage.setItem("trippa.routeOpen", o ? "auf" : "zu"); };
+export function RouteOverlay(p: Props) {
+  const [open, setOpen] = useRouteOpen();
   const { ref, pos, onGrip, reset } = useDraggable("trippa.routePos", true);
+  return (
+    <div ref={ref} className={`overlay route-overlay${open ? " open" : ""}`}
+      style={pos ? { left: pos.x, top: pos.y, bottom: "auto", right: "auto", maxHeight: `calc(100% - ${pos.y + 10}px)` } : undefined}>
+      <div className="ov-head">
+        <span className="grip" onPointerDown={onGrip} onDoubleClick={reset} title="Ziehen zum Verschieben, Doppelklick setzt zurück" aria-label="Routen verschieben">⠿</span>
+        <RouteToggle open={open} onOpen={setOpen} progress={p.routes.progress} />
+      </div>
+      {open && <div className="ov-body"><RouteControls {...p} /></div>}
+    </div>
+  );
+}
+
+/** Routen in der Seitenleiste (bei offener Leiste statt des Overlays). */
+export function RouteSection(p: Props) {
+  const [open, setOpen] = useRouteOpen();
+  return (
+    <section className="route-section">
+      <RouteToggle open={open} onOpen={setOpen} progress={p.routes.progress} />
+      {open && <RouteControls {...p} />}
+    </section>
+  );
+}
+
+function useRouteOpen(): [boolean, (o: boolean) => void] {
+  const [open, setOpenRaw] = useState(localStorage.getItem("trippa.routeOpen") !== "zu");
+  return [open, (o) => { setOpenRaw(o); localStorage.setItem("trippa.routeOpen", o ? "auf" : "zu"); }];
+}
+
+function RouteToggle({ open, onOpen, progress }: { open: boolean; onOpen: (o: boolean) => void; progress: RoutesState["progress"] }) {
+  return (
+    <button className="ov-toggle" onClick={() => onOpen(!open)} aria-expanded={open}>
+      <span>Route</span>
+      {progress && <span className="count">{progress.done}/{progress.total}</span>}
+      <span className="chev">{open ? "▴" : "▾"}</span>
+    </button>
+  );
+}
+
+/** Varianten-Chips, Vergleichstabelle und Knöpfe; im Overlay und in der Seitenleiste gleich. */
+function RouteControls({ bundle, routes: r, selectedDay, canSave }: Props) {
   const st = selectedDay ? bundle.stages.find((s) => s.day === selectedDay) : undefined;
   const rows = st ? r.rows(st) : [];
   const toggle = (k: string) => { const n = new Set(r.shown); n.has(k) ? n.delete(k) : n.add(k); r.setShown(n); };
   const v = bundle.trip.vehicle;
 
   return (
-    <div ref={ref} className={`overlay route-overlay${open ? " open" : ""}`}
-      style={pos ? { left: pos.x, top: pos.y, bottom: "auto", right: "auto", maxHeight: `calc(100% - ${pos.y + 10}px)` } : undefined}>
-      <div className="ov-head">
-        <span className="grip" onPointerDown={onGrip} onDoubleClick={reset} title="Ziehen zum Verschieben, Doppelklick setzt zurück" aria-label="Routen verschieben">⠿</span>
-        <button className="ov-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
-          <span>Route</span>
-          {r.progress && <span className="count">{r.progress.done}/{r.progress.total}</span>}
-          <span className="chev">{open ? "▴" : "▾"}</span>
-        </button>
-      </div>
-      {open && (
-        <div className="ov-body">
+        <div className="route-controls">
           <div className="chips">
             {r.styles.map((s) => {
               const ready = providerReady(s.provider);
@@ -46,6 +74,10 @@ export function RouteOverlay({ bundle, routes: r, selectedDay, canSave }: Props)
                 </button>
               );
             })}
+            <button className={`chip${r.showDiffs ? " on" : ""}`} style={{ "--c": "#b35c00" } as React.CSSProperties} onClick={() => r.setShowDiffs(!r.showDiffs)}
+              title="Abschnitte der leichten Route markieren, die die schwere Route meidet (dort gilt meist eine Beschränkung für das höhere Gewicht)">
+              <span className="swatch diff" />Engstellen
+            </button>
             <button className={`chip${r.sketch ? " on" : ""}`} onClick={() => r.setSketch(!r.sketch)} title="Die gezeichnete Linie aus der Planung auch dann zeigen, wenn eine Route berechnet ist">
               <span className="swatch sketch" />Skizze
             </button>
@@ -53,6 +85,7 @@ export function RouteOverlay({ bundle, routes: r, selectedDay, canSave }: Props)
           <p className="route-hint">
             {de(v.heightM)} m hoch · {de(Math.max(v.lengthM, v.lengthWithRackM ?? 0))} m lang{v.widthM ? ` · ${de(v.widthM)} m breit` : ""}.
             Gestrichelt: mit {de(Math.min(...r.styles.map((s) => s.weightT)))} t gerechnet.
+            {r.showDiffs && " Orange markiert: Abschnitte, die nur die leichte Route nimmt."}
           </p>
 
           {st && (
@@ -65,6 +98,14 @@ export function RouteOverlay({ bundle, routes: r, selectedDay, canSave }: Props)
                     <td>{row.result ? de(Math.round(row.result.km)) : "–"}</td>
                     <td>{row.result ? fmtDriveTime(row.result.minutes) : "–"}</td>
                     <td className="route-state">
+                      {(() => {
+                        const d = r.diffs.filter((x) => x.day === st.day && x.provider === row.style.provider && x.lightT === row.style.weightT);
+                        if (!d.length) return null;
+                        const km = d.reduce((a, x) => a + x.km, 0);
+                        return <span className="diff-text" title={`Die ${de(d[0]!.heavyT)}-t-Route meidet ${d.length} Abschnitt${d.length > 1 ? "e" : ""} dieser Route (${de(Math.round(km * 10) / 10)} km). Dort gilt vermutlich eine Beschränkung über ${de(row.style.weightT)} t.`}>
+                          {d.length} Engstelle{d.length > 1 ? "n" : ""}{" "}
+                        </span>;
+                      })()}
                       {row.stale && <span className="warn-text" title="Start, Ziel, Sehenswürdigkeiten oder Fahrzeug haben sich geändert">veraltet</span>}
                       {!!row.result?.warnings.length && <span className="warn-text" title={row.result.warnings.join("\n")}> {row.result.warnings.length} Hinweis{row.result.warnings.length > 1 ? "e" : ""}</span>}
                       {row.result && !PROVIDER_INFO[row.style.provider].storable && <span className="muted" title="HERE erlaubt nur 30 Tage Zwischenspeichern; die Route liegt nur in diesem Browser"> lokal</span>}
@@ -88,7 +129,5 @@ export function RouteOverlay({ bundle, routes: r, selectedDay, canSave }: Props)
             </div>
           )}
         </div>
-      )}
-    </div>
   );
 }

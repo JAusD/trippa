@@ -272,3 +272,65 @@ export function decodeFlexiblePolyline(s: string): [number, number][] {
   }
   return out;
 }
+
+// ---------- Abweichungen zwischen leichter und schwerer Variante ----------
+
+export interface DivergentSection {
+  /** Abschnitt der leichten Route, den die schwere Route meidet. */
+  coords: [number, number][];
+  km: number;
+}
+
+const toRad = (d: number) => (d * Math.PI) / 180;
+function meters(a: [number, number], b: [number, number]): number {
+  const x = toRad(b[1] - a[1]) * Math.cos(toRad((a[0] + b[0]) / 2)), y = toRad(b[0] - a[0]);
+  return Math.sqrt(x * x + y * y) * 6371000;
+}
+
+/**
+ * Abschnitte der leichten Route (z. B. 3,5 t), die die schwere Route (z. B. 4,4 t) meidet.
+ * Dort liegt meist eine Beschränkung für das höhere Gewicht (oder eine „hgv=no“-Straße, die die
+ * schwere Variante nur meidet). Ein Punkt gilt als abweichend, wenn die schwere Route weiter als
+ * `thresholdM` entfernt ist; kürzere Abschnitte als `minKm` werden ignoriert.
+ */
+export function divergentSections(light: [number, number][], heavy: [number, number][], thresholdM = 250, minKm = 0.5): DivergentSection[] {
+  if (light.length < 2 || heavy.length < 2) return [];
+  // schwere Route verdichten (höchstens 50 m Abstand) und in ein Raster einsortieren
+  const cell = 0.01, grid = new Map<string, [number, number][]>();
+  const put = (p: [number, number]) => {
+    const k = `${Math.floor(p[0] / cell)},${Math.floor(p[1] / cell)}`;
+    (grid.get(k) ?? grid.set(k, []).get(k)!).push(p);
+  };
+  for (let i = 0; i < heavy.length - 1; i++) {
+    const a = heavy[i]!, b = heavy[i + 1]!, n = Math.max(1, Math.ceil(meters(a, b) / 50));
+    for (let j = 0; j < n; j++) put([a[0] + ((b[0] - a[0]) * j) / n, a[1] + ((b[1] - a[1]) * j) / n]);
+  }
+  put(heavy.at(-1)!);
+  const near = (p: [number, number]) => {
+    const r = Math.floor(p[0] / cell), c = Math.floor(p[1] / cell);
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -2; dc <= 2; dc++) {
+      for (const q of grid.get(`${r + dr},${c + dc}`) ?? []) if (meters(p, q) <= thresholdM) return true;
+    }
+    return false;
+  };
+  const out: DivergentSection[] = [];
+  let cur: [number, number][] = [];
+  const flush = () => {
+    if (cur.length > 1) {
+      let km = 0;
+      for (let i = 1; i < cur.length; i++) km += meters(cur[i - 1]!, cur[i]!) / 1000;
+      if (km >= minKm) out.push({ coords: cur, km: Math.round(km * 10) / 10 });
+    }
+    cur = [];
+  };
+  for (let i = 0; i < light.length; i++) {
+    const p = light[i]!;
+    if (!near(p)) {
+      // letzten gemeinsamen Punkt mitnehmen, damit der Abschnitt an der Route anschließt
+      if (!cur.length && i > 0) cur.push(light[i - 1]!);
+      cur.push(p);
+    } else if (cur.length) { cur.push(p); flush(); }
+  }
+  flush();
+  return out;
+}

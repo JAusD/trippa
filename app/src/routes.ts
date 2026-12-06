@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  HERE_CACHE_DAYS, PROVIDER_INFO, applyChanges, computeRoute, decodePolyline, encodePolyline, fromStageRoute, isStale,
+  HERE_CACHE_DAYS, PROVIDER_INFO, applyChanges, computeRoute, divergentSections, decodePolyline, encodePolyline, fromStageRoute, isStale,
   routePoints, routeVariants, storeRoute, variantKey,
   type Change, type RouteKeys, type RouteResult, type RouteVariant, type Stage, type TripBundle,
 } from "@trippa/shared/browser";
@@ -33,6 +33,9 @@ export function variantStyles(b: TripBundle): (VariantStyle & RouteVariant)[] {
 }
 
 export interface RouteLine { day: number; key: string; color: string; dashed: boolean; offset: number; stale: boolean; coords: [number, number][] }
+/** Abschnitt einer leichten Route, den die schwere Variante desselben Anbieters meidet. */
+export interface DiffSection { day: number; provider: RouteVariant["provider"]; color: string; km: number; lightT: number; heavyT: number; coords: [number, number][] }
+
 export interface RouteRow { style: VariantStyle & RouteVariant; result?: RouteResult; stale: boolean; stored: boolean }
 
 // ---------- HERE-Zwischenspeicher im Browser ----------
@@ -63,6 +66,8 @@ export function useRoutes(bundle: TripBundle | null, onCommit: ((c: Change[]) =>
     return null;
   });
   const [sketch, setSketchRaw] = useState(() => localStorage.getItem("trippa.routeSketch") === "an");
+  const [showDiffs, setShowDiffsRaw] = useState(() => localStorage.getItem("trippa.routeDiffs") !== "aus");
+  const setShowDiffs = (v: boolean) => { setShowDiffsRaw(v); localStorage.setItem("trippa.routeDiffs", v ? "an" : "aus"); };
   const setShown = (s: Set<string>) => { setShownRaw(s); localStorage.setItem("trippa.routeVariants", JSON.stringify([...s])); };
   const setSketch = (v: boolean) => { setSketchRaw(v); localStorage.setItem("trippa.routeSketch", v ? "an" : "aus"); };
 
@@ -104,6 +109,31 @@ export function useRoutes(bundle: TripBundle | null, onCommit: ((c: Change[]) =>
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bundle, mem, shown, styles]);
+
+  /**
+   * Engstellen: Abschnitte der leichten Route, die die schwere Route desselben Anbieters meidet.
+   * Berechnet für jede Etappe, bei der beide Varianten vorliegen und die leichte sichtbar ist.
+   */
+  const diffs = useMemo((): DiffSection[] => {
+    if (!bundle) return [];
+    const out: DiffSection[] = [];
+    for (const st of bundle.stages) {
+      const rs = rows(st);
+      for (const light of rs) {
+        const heavy = rs.filter((x) => x.style.provider === light.style.provider && x.style.weightT > light.style.weightT)
+          .sort((a, b) => b.style.weightT - a.style.weightT)[0];
+        if (!heavy?.result || !light.result) continue;
+        for (const d of divergentSections(light.result.coords, heavy.result.coords)) {
+          out.push({ day: st.day, provider: light.style.provider, color: light.style.color, km: d.km, lightT: light.style.weightT, heavyT: heavy.style.weightT, coords: d.coords });
+        }
+      }
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bundle, mem, styles]);
+  const shownDiffs = useMemo(
+    () => (showDiffs ? diffs.filter((d) => shown.has(styles.find((s) => s.provider === d.provider && s.weightT === d.lightT)?.key ?? "")) : []),
+    [diffs, showDiffs, shown, styles]);
 
   /** Tage, deren Skizze gezeigt wird: immer, wenn gewünscht, sonst nur ohne berechnete Route. */
   const sketchDays = useMemo(() => {
@@ -148,7 +178,7 @@ export function useRoutes(bundle: TripBundle | null, onCommit: ((c: Change[]) =>
     setProgress(null);
   }
 
-  return { styles, shown, setShown, sketch, setSketch, rows, lines, sketchDays, compute, progress, errors, clearErrors: () => setErrors([]) };
+  return { styles, shown, setShown, sketch, setSketch, showDiffs, setShowDiffs, diffs, shownDiffs, rows, lines, sketchDays, compute, progress, errors, clearErrors: () => setErrors([]) };
 }
 
 export type RoutesState = ReturnType<typeof useRoutes>;
