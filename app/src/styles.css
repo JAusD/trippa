@@ -225,9 +225,9 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 
 /* Infokarte über der Karte (bei eingeklappter Seitenleiste) */
 .info-overlay { left: 32px; bottom: 30px; width: min(360px, calc(100% - 90px)); max-height: calc(100% - 90px); overflow-y: auto; }
-.info-overlay .card { margin: 0; border: 0; background: transparent; padding: 12px 14px; }
-.info-overlay .card-head { padding-right: 26px; }
-.info-close { position: absolute; top: 6px; right: 6px; z-index: 1; width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--paper-2); color: var(--ink); font-size: 18px; line-height: 1; padding: 0; }
+.info-overlay .card { margin: 0; border: 0; background: transparent; padding: 2px 14px 12px; }
+.info-bar { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; padding: 4px 6px 0 8px; background: inherit; }
+.info-close { width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--paper-2); color: var(--ink); font-size: 18px; line-height: 1; padding: 0; }
 .info-close:hover { background: var(--line); }
 /* Routen-Overlay (unten rechts) */
 .route-overlay { right: 10px; bottom: 40px; max-width: min(400px, calc(100% - 90px)); max-height: calc(100% - 60px); overflow-y: auto; }

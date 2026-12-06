@@ -46,6 +46,8 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
   const pickRef = useRef<{ on: boolean; cb?: (lon: number, lat: number) => void }>({ on: false });
   pickRef.current = { on: !!picking, cb: onMapClick };
   const draftMarker = useRef<maplibregl.Marker | null>(null);
+  /** Auswahl kam aus einem Klick in die Karte: dann Zoom und Ausschnitt nicht verändern. */
+  const fromMap = useRef(false);
 
   // Karte einmal anlegen
   useEffect(() => {
@@ -63,7 +65,7 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
       m.on("click", layer, (e: MapLayerMouseEvent) => {
         if (pickRef.current.on) return;
         const day = e.features?.[0]?.properties?.day;
-        if (day) selectRef.current({ kind: "stage", day: Number(day) });
+        if (day) { fromMap.current = true; selectRef.current({ kind: "stage", day: Number(day) }); }
       });
       m.on("mouseenter", layer, () => (m.getCanvas().style.cursor = "pointer"));
       m.on("mouseleave", layer, () => (m.getCanvas().style.cursor = ""));
@@ -118,7 +120,7 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
     const typ = new Map(bundle.trip.stayTypes.map((c) => [c.key, c]));
     const selDay = selection?.kind === "stage" ? selection.day : 0;
     const add = (el: HTMLElement, lon: number, lat: number, sel: Selection, label?: string, z = 0) => {
-      el.addEventListener("click", (e) => { e.stopPropagation(); selectRef.current(sel); });
+      el.addEventListener("click", (e) => { e.stopPropagation(); fromMap.current = true; selectRef.current(sel); });
       // Eigener Hover-Text statt `title`: erscheint sofort, der Browser-Tooltip erst nach ca. 1 s.
       el.setAttribute("aria-label", el.dataset.tip ?? "");
       const l = document.createElement("span");
@@ -204,7 +206,9 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
     const view = `${bundle.trip.id}|${tab}`;
     const sameView = lastView.current === view;
     lastView.current = view;
-    if (!selection && sameView) return;
+    const clicked = fromMap.current;
+    fromMap.current = false;
+    if (sameView && (!selection || clicked)) return;
     const b = new LngLatBounds();
     const pad = { top: 60, bottom: 60, left: 60, right: 170 }; // rechts Platz für Beschriftungen
     if (selection?.kind === "stage") {
@@ -215,7 +219,9 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
       if (s) b.extend([s.lon, s.lat]);
     } else if (selection?.kind === "poi" || selection?.kind === "stay") {
       const it = selection.kind === "poi" ? bundle.pois.find((x) => x.id === selection.id) : bundle.stays.find((x) => x.id === selection.id);
-      if (it) { m.flyTo({ center: [it.lon, it.lat], zoom: Math.max(m.getZoom(), 10), duration: 600 }); return; }
+      // Auswahl aus der Liste: nur verschieben, wenn der Ort außerhalb des Ausschnitts liegt; Zoom bleibt.
+      if (it && !m.getBounds().contains([it.lon, it.lat])) m.easeTo({ center: [it.lon, it.lat], duration: 500 });
+      return;
     } else {
       bundle.stages.forEach((s) => s.waypoints.forEach(([la, lo]) => b.extend([lo, la])));
       if (tab === "pois") pois.forEach((p) => b.extend([p.lon, p.lat]));

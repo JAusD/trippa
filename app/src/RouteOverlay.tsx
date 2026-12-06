@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { PROVIDER_INFO, fmtDriveTime, type TripBundle } from "@trippa/shared/browser";
-import { useDraggable } from "./Filters";
+import { useDraggable } from "./drag";
 import { providerReady, type RoutesState } from "./routes";
 
 const de = (n: number) => n.toLocaleString("de-DE");
