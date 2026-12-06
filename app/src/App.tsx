@@ -5,7 +5,7 @@ import { login, logout, watchUser } from "./firebase";
 import { MapView } from "./MapView";
 import { DetailCard, Sidebar, type Props as SideProps } from "./Sidebar";
 import { FilterOverlay } from "./Filters";
-import { RouteOverlay } from "./RouteOverlay";
+import { RouteOverlay, RouteSection } from "./RouteOverlay";
 import { useRoutes } from "./routes";
 import { InfoCard } from "./InfoCard";
 import { PROVIDERS, defaultProvider } from "./providers";
@@ -183,6 +183,7 @@ export function App() {
     if (s?.kind === "stay" && tab !== "sleep" && !bundle?.stages.some((st) => st.stayId === s.id)) setTab("sleep");
   };
 
+  const routeProps = bundle ? { bundle, routes, selectedDay: selection?.kind === "stage" ? selection.day : null, canSave: canEdit } : null;
   const sideProps: SideProps | null = bundle && poiFilter && stayFilter ? {
     bundle, tab, onTab: changeTab, selection, onSelect: select, pois, stays,
     poiFilter, onPoiFilter: setPoiFilter, stayFilter, onStayFilter: setStayFilter,
@@ -256,7 +257,7 @@ export function App() {
       ) : (
         <main className="body">
           <div className={`side-wrap${sideOpen ? "" : " closed"}`} aria-hidden={!sideOpen}>
-          <Sidebar {...sideProps} />
+          <Sidebar {...sideProps} routePanel={routeProps && <RouteSection {...routeProps} />} />
           </div>
           <div className="map-wrap">
           <button className="side-toggle" onClick={() => setSideOpen(!sideOpen)}
@@ -269,11 +270,11 @@ export function App() {
           {!sideOpen && selection && !draft && (
             <InfoCard onClose={() => setSelection(null)}><DetailCard {...sideProps} /></InfoCard>
           )}
-          <RouteOverlay bundle={bundle} routes={routes} selectedDay={selection?.kind === "stage" ? selection.day : null} canSave={canEdit} />
+          {!sideOpen && routeProps && <RouteOverlay {...routeProps} />}
           <MapView bundle={bundle} pois={pois} stays={stays} tab={tab} selection={selection}
             providerId={providerId} onSelect={select} onProviderError={onProviderError}
             picking={picking} onMapClick={onMapClick} draftPos={draftPos}
-            routeLines={routes.lines} sketchDays={routes.sketchDays} />
+            routeLines={routes.lines} sketchDays={routes.sketchDays} diffs={routes.shownDiffs} />
           </div>
         </main>
       )}

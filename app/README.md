@@ -21,11 +21,12 @@ Das Installationspaket (Tauri) folgt in Phase 6.
 
 ## Routing (Phase 5)
 
-Echte Straßenrouten mit den Fahrzeugmaßen (Höhe, Länge inkl. Fahrradträger, Breite, Gewicht). Overlay „Route“ unten rechts, verschiebbar wie der Filter.
+Echte Straßenrouten mit den Fahrzeugmaßen (Höhe, Länge inkl. Fahrradträger, Breite, Gewicht). Bei offener Seitenleiste stehen die Einstellungen im Tab „Etappen“ (über der Liste bzw. unter der Etappenkarte), bei geschlossener Leiste als Overlay „Route“ unten rechts, verschiebbar wie der Filter.
 
 - **Varianten:** je Anbieter mit zulässigem Gesamtgewicht (durchgezogen) und mit Leichtgewicht (gestrichelt, Standard 3,5 t, sonst `vehicle.lightWeightT`). Rot = Stadia Maps (OpenStreetMap, Valhalla-Lkw-Profil), Blau = HERE (kommerzielle Lkw-Daten; bis 3,5 t als Pkw mit Maßen gerechnet). Jede Variante lässt sich ein- und ausblenden, die Linien liegen leicht versetzt nebeneinander.
 - **Berechnen:** „Tag N berechnen“ bei ausgewählter Etappe oder „Alle Etappen berechnen“. Gerechnet wird vom Nachtplatz des Vortags über die eingeplanten Ziele (in ihrer Reihenfolge) zum Nachtplatz. Die gezeichnete Skizze wird nicht angefahren; sie erscheint grau gepunktet, wenn „Skizze“ an ist, sonst nur bei Etappen ohne Route.
 - **Vergleich:** Bei ausgewählter Etappe zeigt das Overlay km, Fahrzeit und Hinweise je Variante. „veraltet“ heißt: Start, Ziel, Ziele oder Fahrzeug haben sich seitdem geändert.
+- **Engstellen:** Orange markiert sind Abschnitte der 3,5-t-Route, die die 4,4-t-Route desselben Anbieters meidet (mehr als 250 m entfernt, ab 0,5 km Länge). Dort gilt meist eine Gewichts-, Höhen- oder Lkw-Beschränkung. Die Dienste liefern den genauen Grund nicht mit; der Hinweis beim Überfahren nennt deshalb nur die Abweichung. Abschalten mit dem Chip „Engstellen“.
 - **Speichern:** Stadia-Routen landen an der Etappe (`Stage.routes`); die Variante mit Gesamtgewicht setzt auch km und Fahrzeit. HERE-Routen bleiben nur im Browser und werden nach 30 Tagen verworfen, weil die HERE-Bedingungen kein dauerhaftes Speichern erlauben.
 - **Schlüssel** in `app/.env.local`: `VITE_STADIA_KEY` (auf localhost geht Stadia auch ohne) und `VITE_HERE_KEY`. Beide Gratispläne sind nur für nichtkommerzielle Nutzung.
 

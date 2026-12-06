@@ -7,7 +7,7 @@ import type { Poi, Stay, TripBundle } from "@trippa/shared/browser";
 import { iconSvg } from "./icons";
 import { PROVIDERS } from "./providers";
 import { PRIO_RADIUS, type Selection, type Tab } from "./model";
-import type { RouteLine } from "./routes";
+import type { DiffSection, RouteLine } from "./routes";
 
 interface Props {
   bundle: TripBundle;
@@ -25,6 +25,8 @@ interface Props {
   draftPos?: [number, number] | null;
   /** Berechnete Routen (alle sichtbaren Varianten) und Tage, deren Skizze gezeigt wird. */
   routeLines?: RouteLine[];
+  /** Engstellen: Abschnitte der leichten Route, die die schwere meidet. */
+  diffs?: DiffSection[];
   sketchDays?: Set<number>;
 }
 
@@ -35,12 +37,13 @@ const ROUTE = "#c8102e";
 const STAY_GREEN = "#1f6b3d";
 const WARN = "#d97f00";
 
-export function MapView({ bundle, pois, stays, tab, selection, providerId, onSelect, onProviderError, picking, onMapClick, draftPos, routeLines, sketchDays }: Props) {
+export function MapView({ bundle, pois, stays, tab, selection, providerId, onSelect, onProviderError, picking, onMapClick, draftPos, routeLines, sketchDays, diffs }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
   const markers = useRef<maplibregl.Marker[]>([]);
   const routeData = useRef<FeatureCollection>({ type: "FeatureCollection", features: [] });
   const roadData = useRef<FeatureCollection>({ type: "FeatureCollection", features: [] });
+  const diffData = useRef<FeatureCollection>({ type: "FeatureCollection", features: [] });
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
   const pickRef = useRef<{ on: boolean; cb?: (lon: number, lat: number) => void }>({ on: false });
@@ -57,7 +60,18 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
     const zoomClass = () => box.current?.classList.toggle("zlow", m.getZoom() < 7);
     m.on("zoom", zoomClass);
     zoomClass();
-    m.on("style.load", () => addRouteLayers(m, routeData.current, roadData.current));
+    m.on("style.load", () => addRouteLayers(m, routeData.current, roadData.current, diffData.current));
+    // Engstellen: Hinweis beim Überfahren
+    const pop = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "diff-pop", offset: 10 });
+    for (const layer of ["diff-line", "diff-dot"]) {
+      m.on("mousemove", layer, (e: MapLayerMouseEvent) => {
+        const p = e.features?.[0]?.properties;
+        if (!p) return;
+        m.getCanvas().style.cursor = "help";
+        pop.setLngLat(e.lngLat).setHTML(`<b>Engstelle Tag ${p.day}</b><br>Nur die ${p.lightT}-t-Route fährt hier (${p.km} km). Die ${p.heavyT}-t-Route meidet den Abschnitt, vermutlich wegen einer Gewichts-, Höhen- oder Lkw-Beschränkung. Anbieter: ${p.provider === "here" ? "HERE" : "Stadia"}.`).addTo(m);
+      });
+      m.on("mouseleave", layer, () => { m.getCanvas().style.cursor = ""; pop.remove(); });
+    }
     m.on("click", (e) => {
       if (pickRef.current.on) pickRef.current.cb?.(e.lngLat.lng, e.lngLat.lat);
     });
@@ -107,8 +121,21 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
       })),
     };
     (map.current?.getSource("route") as GeoJSONSource | undefined)?.setData(routeData.current);
+    const fmt = (n: number) => n.toLocaleString("de-DE");
+    diffData.current = {
+      type: "FeatureCollection",
+      features: (diffs ?? []).flatMap((d) => {
+        const props = { day: d.day, provider: d.provider, km: fmt(d.km), lightT: fmt(d.lightT), heavyT: fmt(d.heavyT), dim: selDay && selDay !== d.day ? 1 : 0 };
+        const mid = d.coords[Math.floor(d.coords.length / 2)]!;
+        return [
+          { type: "Feature" as const, properties: props, geometry: { type: "LineString" as const, coordinates: d.coords.map(([la, lo]) => [lo, la]) } },
+          { type: "Feature" as const, properties: props, geometry: { type: "Point" as const, coordinates: [mid[1], mid[0]] } },
+        ];
+      }),
+    };
     (map.current?.getSource("road") as GeoJSONSource | undefined)?.setData(roadData.current);
-  }, [bundle.stages, selection, routeLines, sketchDays]);
+    (map.current?.getSource("diff") as GeoJSONSource | undefined)?.setData(diffData.current);
+  }, [bundle.stages, selection, routeLines, sketchDays, diffs]);
 
   // Marker
   useEffect(() => {
@@ -234,10 +261,11 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
   return <div className="mapbox" ref={box} />;
 }
 
-function addRouteLayers(m: MlMap, data: FeatureCollection, roads: FeatureCollection) {
+function addRouteLayers(m: MlMap, data: FeatureCollection, roads: FeatureCollection, diffs: FeatureCollection) {
   if (m.getSource("route")) return;
   m.addSource("route", { type: "geojson", data });
   m.addSource("road", { type: "geojson", data: roads });
+  m.addSource("diff", { type: "geojson", data: diffs });
   m.addLayer({
     id: "route-casing", type: "line", source: "route",
     layout: { "line-cap": "round", "line-join": "round" },
@@ -255,6 +283,12 @@ function addRouteLayers(m: MlMap, data: FeatureCollection, roads: FeatureCollect
     },
   });
   // Berechnete Routen: Farbe = Anbieter, gestrichelt = leichteres Gewicht, leicht versetzt nebeneinander
+  // Engstellen: breiter oranger Schleier unter den Routen, Punkt in der Mitte
+  m.addLayer({
+    id: "diff-line", type: "line", source: "diff", filter: ["==", ["geometry-type"], "LineString"],
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#ff8c00", "line-width": 16, "line-opacity": ["case", ["==", ["get", "dim"], 1], 0.15, 0.45] },
+  });
   m.addLayer({
     id: "road-casing", type: "line", source: "road",
     layout: { "line-cap": "round", "line-join": "round" },
@@ -272,6 +306,13 @@ function addRouteLayers(m: MlMap, data: FeatureCollection, roads: FeatureCollect
       "line-width": ["case", ["==", ["get", "sel"], 1], 4.5, 2.8],
       "line-opacity": ["case", ["==", ["get", "dim"], 1], 0.3, ["==", ["get", "stale"], 1], 0.5, 1],
       "line-dasharray": ["case", ["==", ["get", "dashed"], 1], ["literal", [2, 1.4]], ["literal", [1, 0]]],
+    },
+  });
+  m.addLayer({
+    id: "diff-dot", type: "circle", source: "diff", filter: ["==", ["geometry-type"], "Point"],
+    paint: {
+      "circle-radius": 7, "circle-color": "#ff8c00", "circle-stroke-color": "#ffffff", "circle-stroke-width": 2,
+      "circle-opacity": ["case", ["==", ["get", "dim"], 1], 0.3, 1], "circle-stroke-opacity": ["case", ["==", ["get", "dim"], 1], 0.3, 1],
     },
   });
 }

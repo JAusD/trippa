@@ -23,6 +23,8 @@ export interface Props {
   onStayFilter: (f: StayFilter) => void;
   /** Fehlt, wenn nicht bearbeitet werden darf (Firestore ohne Anmeldung). */
   edit?: EditApi;
+  /** Routen-Einstellungen; erscheinen im Tab „Etappen“ (bei geschlossener Leiste als Overlay). */
+  routePanel?: React.ReactNode;
 }
 
 export interface EditApi {
@@ -72,9 +74,11 @@ export function Sidebar(p: Props) {
           <>
             {!ed?.draft && <button className="back" onClick={() => p.onSelect(null)} title="Esc">← Zur Liste <span className="kbd">Esc</span></button>}
             {detail}
+            {!ed?.draft && selection?.kind === "stage" && p.routePanel}
           </>
         ) : tab === "days" ? (
           <>
+            {p.routePanel}
             <DayList bundle={bundle} onSelect={p.onSelect} />
             {ed && <button className="btn ghost add-btn" onClick={ed.onNewStage} disabled={ed.busy}>+ Etappe anhängen</button>}
           </>

@@ -97,3 +97,15 @@ test("HERE: 3,5 t als Auto mit Maßen, 4,4 t als Lkw", async () => {
   assert.deepEqual(light.warnings, ["Hinweis"]);
   await assert.rejects(computeRoute({ provider: "here", points: pts, vehicle: b.trip.vehicle, weightT: 4.4, keys: {}, fetch: fake }), /kein API-Schlüssel/);
 });
+
+test("Abweichungen: Abschnitt der leichten Route, den die schwere meidet", async () => {
+  const { divergentSections } = await import("../src/index.js");
+  // gemeinsamer Anfang und Schluss, dazwischen nimmt die leichte Route einen Bogen nach Norden
+  const line = (a: [number, number], b: [number, number], n: number) => Array.from({ length: n + 1 }, (_, i) => [a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n] as [number, number]);
+  const heavy = line([56.0, -5.0], [56.0, -4.0], 100);
+  const light = [...line([56.0, -5.0], [56.0, -4.7], 30), ...line([56.0, -4.7], [56.05, -4.5], 20).slice(1), ...line([56.05, -4.5], [56.0, -4.3], 20).slice(1), ...line([56.0, -4.3], [56.0, -4.0], 30).slice(1)];
+  const s = divergentSections(light, heavy);
+  assert.equal(s.length, 1);
+  assert.ok(s[0]!.km > 20 && s[0]!.km < 30, `km ${s[0]!.km}`);
+  assert.deepEqual(divergentSections(heavy, heavy), []);
+});
