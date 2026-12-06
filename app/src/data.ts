@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { collection, doc, onSnapshot, query, where } from "firebase/firestore";
-import { applyChanges, type Change, type Poi, type Stage, type Stay, type Trip, type TripBundle } from "@trippa/shared/browser";
+import { applyChanges, normalizeBundle, normalizeStage, type Change, type Poi, type Stage, type Stay, type Trip, type TripBundle } from "@trippa/shared/browser";
 import { firebase, firebaseConfigured } from "./firebase";
 
 export const dataMode: "firestore" | "lokal" = firebaseConfigured ? "firestore" : "lokal";
@@ -38,7 +38,7 @@ export function useTripBundle(tripId: string | null): { bundle: TripBundle | nul
     if (dataMode === "lokal") {
       let stop = false;
       const load = () => fetch(`/api/trips/${tripId}`).then((r) => r.json())
-        .then((b) => { if (!stop) setBundle(b); }).catch((e) => setError(String(e)));
+        .then((b) => { if (!stop) setBundle(normalizeBundle(b)); }).catch((e) => setError(String(e)));
       load();
       const t = setInterval(load, 5000);
       return () => { stop = true; clearInterval(t); };
@@ -54,7 +54,7 @@ export function useTripBundle(tripId: string | null): { bundle: TripBundle | nul
     const ref = doc(fb.db, "trips", tripId);
     const unsubs = [
       onSnapshot(ref, (d) => { parts.trip = d.data() as Trip; emit(); }, onErr),
-      onSnapshot(collection(ref, "stages"), (s) => { parts.stages = s.docs.map((d) => d.data() as Stage); emit(); }, onErr),
+      onSnapshot(collection(ref, "stages"), (s) => { parts.stages = s.docs.map((d) => normalizeStage(d.data() as Stage)); emit(); }, onErr),
       onSnapshot(collection(ref, "stays"), (s) => { parts.stays = s.docs.map((d) => d.data() as Stay); emit(); }, onErr),
       onSnapshot(collection(ref, "pois"), (s) => { parts.pois = s.docs.map((d) => d.data() as Poi); emit(); }, onErr),
     ];

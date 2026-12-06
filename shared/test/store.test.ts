@@ -38,3 +38,15 @@ test("slugify und KML", () => {
   assert.match(kml, /A &amp; B/);
   assert.match(kml, /-4,56,0/);
 });
+
+test("alte Etappen ohne routes werden beim Lesen ergänzt", async () => {
+  const { FileStore: FS } = await import("../src/index.js");
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join: j } = await import("node:path");
+  const dir = mkdtempSync(j(tmpdir(), "rp-alt-"));
+  writeFileSync(j(dir, "alt.json"), JSON.stringify({ trip: { id: "alt" }, stages: [{ id: "tag-01", day: 1, title: "A" }], stays: [], pois: [] }));
+  const b = await new FS(dir).getTrip("alt");
+  assert.deepEqual(b!.stages[0]!.routes, []);
+  assert.deepEqual(b!.stages[0]!.poiIds, []);
+});
