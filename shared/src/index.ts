@@ -6,3 +6,4 @@ export * from "./store-firestore.js";
 export * from "./geo.js";
 export * from "./kml.js";
 export * from "./config.js";
+export * from "./edit.js";

@@ -17,6 +17,11 @@ interface Props {
   providerId: string;
   onSelect: (s: Selection) => void;
   onProviderError: (msg: string) => void;
+  /** Bearbeiten: Klick in die Karte setzt eine Position. */
+  picking?: boolean;
+  onMapClick?: (lon: number, lat: number) => void;
+  /** Position des Eintrags, der gerade bearbeitet wird. */
+  draftPos?: [number, number] | null;
 }
 
 // Vite bündelt maplibre-gl um; den Worker daher ausdrücklich angeben.
@@ -26,13 +31,16 @@ const ROUTE = "#c8102e";
 const STAY_GREEN = "#1f6b3d";
 const WARN = "#d97f00";
 
-export function MapView({ bundle, pois, stays, tab, selection, providerId, onSelect, onProviderError }: Props) {
+export function MapView({ bundle, pois, stays, tab, selection, providerId, onSelect, onProviderError, picking, onMapClick, draftPos }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
   const markers = useRef<maplibregl.Marker[]>([]);
   const routeData = useRef<FeatureCollection>({ type: "FeatureCollection", features: [] });
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
+  const pickRef = useRef<{ on: boolean; cb?: (lon: number, lat: number) => void }>({ on: false });
+  pickRef.current = { on: !!picking, cb: onMapClick };
+  const draftMarker = useRef<maplibregl.Marker | null>(null);
 
   // Karte einmal anlegen
   useEffect(() => {
@@ -43,7 +51,11 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
     m.on("zoom", zoomClass);
     zoomClass();
     m.on("style.load", () => addRouteLayers(m, routeData.current));
+    m.on("click", (e) => {
+      if (pickRef.current.on) pickRef.current.cb?.(e.lngLat.lng, e.lngLat.lat);
+    });
     m.on("click", "route-line", (e: MapLayerMouseEvent) => {
+      if (pickRef.current.on) return;
       const day = e.features?.[0]?.properties?.day;
       if (day) selectRef.current({ kind: "stage", day: Number(day) });
     });
@@ -147,6 +159,23 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
       add(el, s.lon, s.lat, { kind: "stage", day: days[0]! }, selDay && days.includes(selDay) ? s.name : undefined, 20);
     }
   }, [bundle, pois, stays, tab, selection]);
+
+  // Bearbeiten: Klickmodus und Markierung der bearbeiteten Position
+  useEffect(() => { box.current?.classList.toggle("picking", !!picking); }, [picking]);
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    if (!draftPos) { draftMarker.current?.remove(); draftMarker.current = null; return; }
+    if (!draftMarker.current) {
+      const el = document.createElement("div");
+      el.className = "mk-anchor";
+      el.innerHTML = '<div class="mk-draft"></div>';
+      el.style.zIndex = "80";
+      draftMarker.current = new maplibregl.Marker({ element: el }).setLngLat(draftPos).addTo(m);
+    } else draftMarker.current.setLngLat(draftPos);
+    const b = m.getBounds();
+    if (!b.contains(draftPos)) m.easeTo({ center: draftPos, duration: 400 });
+  }, [draftPos?.[0], draftPos?.[1]]);
 
   // Ausschnitt an Auswahl anpassen
   useEffect(() => {

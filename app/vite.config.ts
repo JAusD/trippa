@@ -2,13 +2,23 @@ import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
+import { userInfo } from "node:os";
+import type { IncomingMessage } from "node:http";
+import { FileStore, ITEM_KINDS, ITEM_SCHEMAS, type ItemKind } from "@trippa/shared";
 
 /**
  * Lokaler Modus ohne Firebase: liefert die JSON-Dateien aus TRIPPA_DATA_DIR (Standard ../data)
- * unter /api/trips und /api/trips/<id>. Nur für den Entwicklungsserver auf diesem Rechner.
+ * unter /api/trips und /api/trips/<id>. Schreiben: PUT/DELETE /api/trips/<id>/<stages|stays|pois>/<itemId>.
+ * Jeder Eintrag wird vor dem Speichern gegen das Datenmodell geprüft; updatedBy ist TRIPPA_USER oder der
+ * Benutzername dieses Rechners. Nur für den Entwicklungsserver auf diesem Rechner.
  */
 function localData(): Plugin {
   const dir = resolve(process.env.TRIPPA_DATA_DIR ?? resolve(__dirname, "..", "data"));
+  const store = new FileStore(dir);
+  const actor = process.env.TRIPPA_USER ?? userInfo().username;
+  // Schreibzugriffe nacheinander, damit sich zwei gleichzeitige Änderungen an derselben Datei nicht überschreiben.
+  let queue: Promise<unknown> = Promise.resolve();
+  const serial = <T>(f: () => Promise<T>) => { const r = queue.then(f, f); queue = r.catch(() => {}); return r; };
   return {
     name: "trippa-local-data",
     configureServer(server) {
@@ -16,6 +26,27 @@ function localData(): Plugin {
         try {
           const id = (req.url ?? "/").replace(/^\/+|\/+$/g, "");
           res.setHeader("Content-Type", "application/json; charset=utf-8");
+          if (req.method === "PUT" || req.method === "DELETE") {
+            const [tid, kind, itemId] = id.split("/");
+            if (!tid || !itemId || !ITEM_KINDS.includes(kind as ItemKind) || !/^[a-z0-9-]+$/.test(tid + itemId)) {
+              res.statusCode = 400; res.end(JSON.stringify({ error: "Ungültiger Pfad" })); return;
+            }
+            try {
+              if (req.method === "DELETE") {
+                await serial(() => store.deleteItem(tid, kind as ItemKind, itemId));
+                res.end("{}");
+              } else {
+                const body = JSON.parse(await readBody(req));
+                const item = ITEM_SCHEMAS[kind as ItemKind].parse({ ...body, id: itemId, updatedAt: new Date().toISOString(), updatedBy: actor });
+                await serial(() => store.putItem(tid, kind as ItemKind, item as never));
+                res.end(JSON.stringify(item));
+              }
+            } catch (e) {
+              res.statusCode = 422;
+              res.end(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }));
+            }
+            return;
+          }
           if (!id) {
             const files = (await readdir(dir).catch(() => [])).filter((f) => f.endsWith(".json"));
             const trips = [];
@@ -32,6 +63,15 @@ function localData(): Plugin {
       });
     },
   };
+}
+
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((ok, fail) => {
+    let s = "";
+    req.on("data", (c) => (s += c));
+    req.on("end", () => ok(s));
+    req.on("error", fail);
+  });
 }
 
 export default defineConfig({

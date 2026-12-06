@@ -3,3 +3,5 @@ export * from "./schema.js";
 export * from "./categories.js";
 export * from "./geo.js";
 export * from "./kml.js";
+export * from "./store.js";
+export * from "./edit.js";

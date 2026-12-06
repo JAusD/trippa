@@ -1,4 +1,5 @@
-import type { Poi, Stage, Stay, TripBundle } from "@trippa/shared/browser";
+import { planPoi, setNight, type Change, type Poi, type Stage, type Stay, type TripBundle } from "@trippa/shared/browser";
+import { Editor, type Draft } from "./Editor";
 import { Icon } from "./icons";
 import {
   AMENITIES, DOG_TEXT, PRIOS, fmtDate, groupBy, poiDay, toggleExclusive,
@@ -20,6 +21,25 @@ interface Props {
   onPoiFilter: (f: PoiFilter) => void;
   stayFilter: StayFilter;
   onStayFilter: (f: StayFilter) => void;
+  /** Fehlt, wenn nicht bearbeitet werden darf (Firestore ohne Anmeldung). */
+  edit?: EditApi;
+}
+
+export interface EditApi {
+  draft: Draft | null;
+  picking: boolean;
+  busy: boolean;
+  error?: string;
+  by: string;
+  onChange: (d: Draft) => void;
+  onSave: () => void;
+  onCancel: () => void;
+  onDelete: () => void;
+  onPick: () => void;
+  onEdit: () => void;
+  onNew: (kind: "pois" | "stays") => void;
+  onNewStage: () => void;
+  onCommit: (c: Change[]) => Promise<boolean>;
 }
 
 export function Sidebar(p: Props) {
@@ -28,15 +48,19 @@ export function Sidebar(p: Props) {
   const types = new Map(bundle.trip.stayTypes.map((c) => [c.key, c as Cat]));
 
   let detail: React.ReactNode = null;
-  if (selection?.kind === "stage") {
+  const ed = p.edit;
+  if (ed?.draft) {
+    detail = <Editor bundle={bundle} draft={ed.draft} onChange={ed.onChange} onSave={ed.onSave} onCancel={ed.onCancel}
+      onDelete={ed.onDelete} onPick={ed.onPick} picking={ed.picking} busy={ed.busy} error={ed.error} />;
+  } else if (selection?.kind === "stage") {
     const st = bundle.stages.find((s) => s.day === selection.day);
     if (st) detail = <StageCard {...p} stage={st} cats={cats} types={types} />;
   } else if (selection?.kind === "poi") {
     const poi = bundle.pois.find((x) => x.id === selection.id);
-    if (poi) detail = <PoiCard bundle={bundle} poi={poi} cats={cats} onSelect={p.onSelect} />;
+    if (poi) detail = <PoiCard bundle={bundle} poi={poi} cats={cats} onSelect={p.onSelect} edit={ed} />;
   } else if (selection?.kind === "stay") {
     const s = bundle.stays.find((x) => x.id === selection.id);
-    if (s) detail = <StayCard bundle={bundle} stay={s} type={types.get(s.type) ?? FALLBACK} onSelect={p.onSelect} />;
+    if (s) detail = <StayCard bundle={bundle} stay={s} type={types.get(s.type) ?? FALLBACK} onSelect={p.onSelect} edit={ed} />;
   }
 
   return (
@@ -53,11 +77,14 @@ export function Sidebar(p: Props) {
       <div className="side-scroll">
         {detail ? (
           <>
-            <button className="back" onClick={() => p.onSelect(null)}>← Zur Liste</button>
+            {!ed?.draft && <button className="back" onClick={() => p.onSelect(null)}>← Zur Liste</button>}
             {detail}
           </>
         ) : tab === "days" ? (
-          <DayList bundle={bundle} onSelect={p.onSelect} />
+          <>
+            <DayList bundle={bundle} onSelect={p.onSelect} />
+            {ed && <button className="btn ghost add-btn" onClick={ed.onNewStage} disabled={ed.busy}>+ Etappe anhängen</button>}
+          </>
         ) : tab === "pois" ? (
           <PoiList {...p} cats={cats} />
         ) : (
@@ -111,6 +138,7 @@ function PoiList(p: Props & { cats: Map<string, Cat> }) {
   const groups = groupBy([...p.pois].sort(byPrioName), (x) => x.region ?? "Ohne Region");
   return (
     <>
+      {p.edit && <button className="btn add-btn" onClick={() => p.edit!.onNew("pois")}>+ Neue Sehenswürdigkeit</button>}
       <div className="filters">
         <div className="chips">
           {PRIOS.map((pr) => (
@@ -165,6 +193,7 @@ function StayList(p: Props & { types: Map<string, Cat> }) {
   const groups = groupBy([...p.stays].sort((a, b) => (b.sourceRating ?? 0) - (a.sourceRating ?? 0)), (x) => x.region ?? "Ohne Region");
   return (
     <>
+      {p.edit && <button className="btn add-btn" onClick={() => p.edit!.onNew("stays")}>+ Neuer Platz</button>}
       <div className="filters">
         <div className="chips">
           {bundle.trip.stayTypes.map((c) => (
@@ -227,7 +256,7 @@ function StageCard(p: Props & { stage: Stage; cats: Map<string, Cat>; types: Map
   const next = bundle.stages[idx + 1];
   return (
     <article className="card">
-      <div className="card-kicker">Tag {st.day} · {fmtDate(st.date)}{st.optional ? " · optional" : ""}</div>
+      <CardHead edit={p.edit}>Tag {st.day} · {fmtDate(st.date)}{st.optional ? " · optional" : ""}</CardHead>
       <h2>{st.title}</h2>
       <div className="facts">
         {st.km != null && <span>{st.km} km</span>}
@@ -274,11 +303,11 @@ function StageCard(p: Props & { stage: Stage; cats: Map<string, Cat>; types: Map
   );
 }
 
-function PoiCard({ bundle, poi, cats, onSelect }: { bundle: TripBundle; poi: Poi; cats: Map<string, Cat>; onSelect: (s: Selection) => void }) {
+function PoiCard({ bundle, poi, cats, onSelect, edit }: { bundle: TripBundle; poi: Poi; cats: Map<string, Cat>; onSelect: (s: Selection) => void; edit?: EditApi }) {
   const d = poiDay(bundle, poi);
   return (
     <article className="card">
-      <div className="card-kicker">{poi.region ?? ""}{d ? ` · Tag ${d}` : poi.routeRelation ? ` · ${poi.routeRelation}` : ""}</div>
+      <CardHead edit={edit}>{poi.region ?? ""}{d ? ` · Tag ${d}` : poi.routeRelation ? ` · ${poi.routeRelation}` : ""}</CardHead>
       <h2>{poi.name}</h2>
       <div className="chips static">
         <span className={`chip on prio prio-${poi.priority}`}><span className={`dot prio-${poi.priority}`} />{poi.priority}</span>
@@ -292,20 +321,30 @@ function PoiCard({ bundle, poi, cats, onSelect }: { bundle: TripBundle; poi: Poi
       {poi.routeRelation && d && poi.routeRelation !== `Tag ${d}` && <p className="meta">{poi.routeRelation}</p>}
       {poi.note && <p className="note">{poi.note}</p>}
       <Links links={poi.links} lat={poi.lat} lon={poi.lon} />
+      {edit && bundle.stages.length > 0 && (
+        <div className="quick">
+          <span>Einplanen:</span>
+          <select value={d ?? ""} disabled={edit.busy}
+            onChange={(e) => edit.onCommit(planPoi(bundle, poi.id, e.target.value ? Number(e.target.value) : null, edit.by))}>
+            <option value="">nicht eingeplant</option>
+            {bundle.stages.map((st) => <option key={st.id} value={st.day}>Tag {st.day} – {st.title}</option>)}
+          </select>
+        </div>
+      )}
       {d && <button className="btn ghost" onClick={() => onSelect({ kind: "stage", day: d })}>Zu Tag {d}</button>}
       <Changed item={poi} />
     </article>
   );
 }
 
-function StayCard({ bundle, stay: s, type, onSelect }: { bundle: TripBundle; stay: Stay; type: Cat; onSelect: (s: Selection) => void }) {
+function StayCard({ bundle, stay: s, type, onSelect, edit }: { bundle: TripBundle; stay: Stay; type: Cat; onSelect: (s: Selection) => void; edit?: EditApi }) {
   const nights = bundle.stages.filter((st) => st.stayId === s.id).map((st) => st.day);
   const v = bundle.trip.vehicle;
   const links = [...s.links];
   if (s.source.url && !links.some((l) => l.url === s.source.url)) links.unshift({ label: s.source.kind === "park4night" ? "Park4Night" : "Quelle", url: s.source.url });
   return (
     <article className="card">
-      <div className="card-kicker">{s.region ?? ""}{nights.length ? ` · Nacht ${nights.join(", ")}` : ""}</div>
+      <CardHead edit={edit}>{s.region ?? ""}{nights.length ? ` · Nacht ${nights.join(", ")}` : ""}</CardHead>
       <h2>{s.name}</h2>
       <div className="chips static">
         <span className="chip on" style={{ "--c": type.color } as React.CSSProperties}><Icon name={type.icon} size={13} />{s.type}</span>
@@ -326,6 +365,20 @@ function StayCard({ bundle, stay: s, type, onSelect }: { bundle: TripBundle; sta
         {s.verified === "selbst" ? "Selbst geprüft." : s.verified === "web" ? "Im Web gegengeprüft." : "Angaben aus der Quelle, nicht gegengeprüft."}
       </p>
       <Links links={links} lat={s.lat} lon={s.lon} />
+      {edit && bundle.stages.length > 0 && (
+        <div className="quick">
+          <span>Als Nacht für:</span>
+          <select value="" disabled={edit.busy}
+            onChange={(e) => e.target.value && edit.onCommit(setNight(bundle, Number(e.target.value), s.id, edit.by))}>
+            <option value="">Tag wählen …</option>
+            {bundle.stages.map((st) => {
+              const cur = bundle.stays.find((x) => x.id === st.stayId);
+              return <option key={st.id} value={st.day} disabled={st.stayId === s.id}>Tag {st.day} – {cur ? `statt ${cur.name}` : "noch offen"}</option>;
+            })}
+          </select>
+          {nights.length > 0 && <button className="link-btn" onClick={() => edit.onCommit(nights.flatMap((n) => setNight(bundle, n, null, edit.by)))}>Nacht entfernen</button>}
+        </div>
+      )}
       {nights[0] && <button className="btn ghost" onClick={() => onSelect({ kind: "stage", day: nights[0]! })}>Zu Tag {nights[0]}</button>}
       <Changed item={s} />
     </article>
@@ -333,6 +386,15 @@ function StayCard({ bundle, stay: s, type, onSelect }: { bundle: TripBundle; sta
 }
 
 /* ---------- Bausteine ---------- */
+
+function CardHead({ edit, children }: { edit?: EditApi; children: React.ReactNode }) {
+  return (
+    <div className="card-head">
+      <div className="card-kicker">{children}</div>
+      {edit && <button className="btn ghost small" onClick={edit.onEdit}>Bearbeiten</button>}
+    </div>
+  );
+}
 
 function AmenityRow({ stay, small }: { stay: Stay; small?: boolean }) {
   return (

@@ -154,3 +154,51 @@ code { font-size: 12px; background: var(--paper-2); padding: 1px 4px; border-rad
 
 .ico { display: inline-flex; vertical-align: middle; }
 .maplibregl-ctrl-attrib { font-size: 10px; }
+
+/* ---------- Bearbeiten ---------- */
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
+.btn.small { padding: 2px 8px; font-size: 12px; }
+.btn.danger { background: var(--route); }
+.danger-text { color: var(--route) !important; }
+.btn.ghost.on { background: var(--sea); color: #fff; border-color: var(--sea); }
+.add-btn { width: 100%; margin: 4px 0 8px; }
+.link-btn { background: none; border: 0; padding: 0; color: var(--sea); font-weight: 600; text-decoration: underline; }
+.notice.pick { background: var(--sea); cursor: default; }
+.notice.pick .link-btn { color: #fff; margin-left: 8px; }
+.quick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0; font-size: 13px; color: var(--ink-2); }
+.quick select { max-width: 240px; }
+
+.editor { display: flex; flex-direction: column; gap: 10px; }
+.card-kicker.small { color: var(--ink-2); }
+.field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+.field-label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); font-weight: 600; }
+.field-hint { font-size: 11px; color: var(--ink-2); }
+.field-hint.ok { color: var(--stay); }
+.field-hint.bad { color: var(--route); }
+.editor input[type="text"], .editor input[type="date"], .editor select, .editor textarea, .quick select {
+  font: inherit; font-size: 13px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 5px; padding: 5px 7px; width: 100%; min-width: 0;
+}
+.editor textarea { resize: vertical; }
+.editor input:focus, .editor select:focus, .editor textarea:focus { outline: 2px solid var(--sea); outline-offset: -1px; }
+.row { display: flex; gap: 6px; align-items: center; }
+.row .field { align-self: flex-start; }
+.seg { align-self: flex-start; display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { background: none; border: 0; padding: 4px 10px; font-size: 13px; color: var(--ink-2); border-right: 1px solid var(--line); }
+.seg button:last-child { border-right: 0; }
+.seg button.on { background: var(--sea); color: #fff; font-weight: 600; }
+.amen-chip.yes { --c: var(--stay); }
+.amen-chip.no { text-decoration: line-through; opacity: .75; }
+.stars button { background: none; border: 0; font-size: 22px; line-height: 1; padding: 0 2px; color: var(--line); }
+.stars button.on { color: #e0a800; }
+.check { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.icon-btn { background: none; border: 1px solid var(--line); border-radius: 4px; width: 24px; height: 24px; padding: 0; flex: none; color: var(--ink-2); }
+.icon-btn:disabled { opacity: .3; }
+.edit-list li { cursor: default; align-items: center; gap: 4px; }
+.form-error { color: #fff; background: var(--route); border-radius: 5px; padding: 6px 10px; font-size: 13px; }
+.form-actions { display: flex; gap: 8px; align-items: center; position: sticky; bottom: -24px; background: var(--card); padding: 8px 0 4px; }
+
+.picking .maplibregl-canvas { cursor: crosshair !important; }
+.picking .mk-anchor { pointer-events: none; }
+.mk-draft { width: 22px; height: 22px; border-radius: 50%; background: var(--route); border: 3px solid #fff; box-shadow: 0 0 0 0 rgba(200,16,46,.6); animation: pulse 1.4s infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(200,16,46,.6); } 100% { box-shadow: 0 0 0 16px rgba(200,16,46,0); } }
+.row .btn { white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { collection, doc, onSnapshot, query, where } from "firebase/firestore";
-import type { Poi, Stage, Stay, Trip, TripBundle } from "@trippa/shared/browser";
+import { applyChanges, type Change, type Poi, type Stage, type Stay, type Trip, type TripBundle } from "@trippa/shared/browser";
 import { firebase, firebaseConfigured } from "./firebase";
 
 export const dataMode: "firestore" | "lokal" = firebaseConfigured ? "firestore" : "lokal";
@@ -24,8 +24,11 @@ export function useTrips(email: string | null): { trips: Trip[]; error?: string 
   return state;
 }
 
-/** Eine Reise mit allen Einträgen. Firestore: live (Änderungen der anderen erscheinen sofort). Lokal: alle 5 s neu laden. */
-export function useTripBundle(tripId: string | null): { bundle: TripBundle | null; error?: string } {
+/**
+ * Eine Reise mit allen Einträgen. Firestore: live (Änderungen der anderen erscheinen sofort). Lokal: alle 5 s neu laden.
+ * `apply` zeigt eigene Änderungen sofort an, noch bevor der Speicher sie bestätigt.
+ */
+export function useTripBundle(tripId: string | null): { bundle: TripBundle | null; error?: string; apply: (c: Change[]) => void } {
   const [bundle, setBundle] = useState<TripBundle | null>(null);
   const [error, setError] = useState<string>();
   useEffect(() => {
@@ -57,5 +60,6 @@ export function useTripBundle(tripId: string | null): { bundle: TripBundle | nul
     ];
     return () => unsubs.forEach((u) => u());
   }, [tripId]);
-  return { bundle, error };
+  const apply = useCallback((c: Change[]) => setBundle((b) => (b ? applyChanges(b, c) : b)), []);
+  return { bundle, error, apply };
 }

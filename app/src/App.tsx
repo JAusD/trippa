@@ -5,6 +5,9 @@ import { login, logout, watchUser } from "./firebase";
 import { MapView } from "./MapView";
 import { Sidebar } from "./Sidebar";
 import { PROVIDERS, defaultProvider } from "./providers";
+import type { Change } from "@trippa/shared/browser";
+import { addStage, deleteChanges, draftToChanges, poiDraft, stageDraft, stayDraft, type Draft } from "./Editor";
+import { save as saveChanges } from "./write";
 import { initialPoiFilter, initialStayFilter, poiVisible, stayVisible, type PoiFilter, type Selection, type StayFilter, type Tab } from "./model";
 
 const saved = (k: string) => localStorage.getItem(`trippa.${k}`) ?? undefined;
@@ -23,13 +26,21 @@ export function App() {
   }, [trips, tripId]);
   useEffect(() => { if (tripId) save("trip", tripId); }, [tripId]);
 
-  const { bundle, error: bundleError } = useTripBundle(tripId);
+  const { bundle, error: bundleError, apply } = useTripBundle(tripId);
   const [tab, setTab] = useState<Tab>("days");
   const [selection, setSelection] = useState<Selection>(null);
   const [poiFilter, setPoiFilter] = useState<PoiFilter | null>(null);
   const [stayFilter, setStayFilter] = useState<StayFilter | null>(null);
   const [providerId, setProviderId] = useState<string>(() => defaultProvider(saved("map")));
   const [notice, setNotice] = useState<string>();
+
+  // Bearbeiten
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [editError, setEditError] = useState<string>();
+  const by = dataMode === "firestore" ? (user?.email ?? "app") : "app"; // lokal setzt der Entwicklungsserver den Namen
+  const canEdit = dataMode === "lokal" || !!user;
 
   // Filter bei Reisewechsel zurücksetzen
   useEffect(() => {
@@ -49,8 +60,95 @@ export function App() {
     setProviderId("osm");
   }, []);
 
-  const changeTab = (t: Tab) => { setTab(t); setSelection(null); };
+  const changeTab = (t: Tab) => { setTab(t); setSelection(null); closeEditor(); };
+
+  function closeEditor() { setDraft(null); setPicking(false); setEditError(undefined); }
+
+  /** Änderungen speichern und sofort anzeigen. Gibt false zurück, wenn es nicht geklappt hat. */
+  async function commit(changes: Change[]): Promise<boolean> {
+    if (!tripId || !changes.length) return true;
+    setBusy(true);
+    setEditError(undefined);
+    try {
+      await saveChanges(tripId, changes);
+      apply(changes);
+      return true;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (draft) setEditError(msg); else setNotice(`Speichern fehlgeschlagen: ${msg}`);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveDraft() {
+    if (!bundle || !draft) return;
+    let changes: Change[];
+    try { changes = draftToChanges(bundle, draft, by); } catch (e) { setEditError(e instanceof Error ? e.message : String(e)); return; }
+    if (!(await commit(changes))) return;
+    const main = changes[0]!;
+    const id = main.op === "put" ? main.item.id : undefined;
+    closeEditor();
+    if (id && draft.kind === "pois") setSelection({ kind: "poi", id });
+    if (id && draft.kind === "stays") setSelection({ kind: "stay", id });
+    if (draft.kind === "stages") setSelection({ kind: "stage", day: bundle.stages.find((x) => x.id === draft.id)!.day });
+  }
+
+  async function deleteDraft() {
+    if (!bundle || !draft) return;
+    if (await commit(deleteChanges(bundle, draft, by))) { closeEditor(); setSelection(null); }
+  }
+
+  function startNew(kind: "pois" | "stays") {
+    if (!bundle) return;
+    setSelection(null);
+    setEditError(undefined);
+    setDraft(kind === "pois" ? poiDraft(bundle) : stayDraft(bundle));
+    setPicking(true);
+  }
+
+  async function newStageAndEdit() {
+    if (!bundle) return;
+    const ch = addStage(bundle, by);
+    if (await commit(ch)) {
+      const st = (ch[0] as { item: import("@trippa/shared/browser").Stage }).item;
+      setSelection({ kind: "stage", day: st.day });
+      setDraft(stageDraft(st));
+    }
+  }
+
+  function startEdit() {
+    if (!bundle || !selection) return;
+    setEditError(undefined);
+    if (selection.kind === "poi") { const p = bundle.pois.find((x) => x.id === selection.id); if (p) setDraft(poiDraft(bundle, p)); }
+    if (selection.kind === "stay") { const x = bundle.stays.find((y) => y.id === selection.id); if (x) setDraft(stayDraft(bundle, x)); }
+    if (selection.kind === "stage") { const st = bundle.stages.find((y) => y.day === selection.day); if (st) setDraft(stageDraft(st)); }
+  }
+
+  function onMapClick(lon: number, lat: number) {
+    if (!draft || draft.kind === "stages") return;
+    const f = (n: number) => n.toFixed(6);
+    setDraft({ ...draft, values: { ...draft.values, lat: f(lat), lon: f(lon) } } as Draft);
+    setPicking(false);
+  }
+
+  // Esc bricht den Positionsmodus ab
+  useEffect(() => {
+    if (!picking) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setPicking(false); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [picking]);
+
+  const draftPos = useMemo((): [number, number] | null => {
+    if (!draft || draft.kind === "stages") return null;
+    const la = Number(draft.values.lat.replace(",", ".")), lo = Number(draft.values.lon.replace(",", "."));
+    return draft.values.lat && draft.values.lon && !isNaN(la) && !isNaN(lo) ? [lo, la] : null;
+  }, [draft]);
   const select = (s: Selection) => {
+    if (picking) return;
+    if (draft) closeEditor();
     setSelection(s);
     if (s?.kind === "stay" && tab !== "sleep" && !bundle?.stages.some((st) => st.stayId === s.id)) setTab("sleep");
   };
@@ -83,6 +181,7 @@ export function App() {
         ) : null}
       </header>
 
+      {picking && <div className="notice pick">In die Karte klicken, um die Position zu setzen. <button className="link-btn" onClick={() => setPicking(false)}>Abbrechen</button></div>}
       {notice && <div className="notice" onClick={() => setNotice(undefined)}>{notice}</div>}
 
       {needsLogin ? (
@@ -103,9 +202,15 @@ export function App() {
             bundle={bundle} tab={tab} onTab={changeTab} selection={selection} onSelect={select}
             pois={pois} stays={stays}
             poiFilter={poiFilter!} onPoiFilter={setPoiFilter} stayFilter={stayFilter!} onStayFilter={setStayFilter}
+            edit={canEdit ? {
+              draft, picking, busy, error: editError, by,
+              onChange: setDraft, onSave: saveDraft, onCancel: closeEditor, onDelete: deleteDraft,
+              onPick: () => setPicking((x) => !x), onEdit: startEdit, onNew: startNew, onNewStage: newStageAndEdit, onCommit: commit,
+            } : undefined}
           />
           <MapView bundle={bundle} pois={pois} stays={stays} tab={tab} selection={selection}
-            providerId={providerId} onSelect={select} onProviderError={onProviderError} />
+            providerId={providerId} onSelect={select} onProviderError={onProviderError}
+            picking={picking} onMapClick={onMapClick} draftPos={draftPos} />
         </main>
       )}
     </div>

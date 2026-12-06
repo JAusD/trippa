@@ -3,6 +3,7 @@
 - Sprache für Texte, Kommentare und Commits: Deutsch.
 - Monorepo mit npm-Workspaces: `shared` (Datenmodell, Speicher), `mcp` (MCP-Server), `tools` (Import, Sicherung), später `app` (Tauri 2 + React + MapLibre).
 - Das Datenmodell steht nur in `shared/src/schema.ts`. Neue Felder dort ergänzen, nie parallel in App oder MCP definieren.
+- Bearbeitungsschritte (anlegen, einplanen, Nacht setzen, löschen mit Verweisen) stehen in `shared/src/edit.ts`; die App nutzt sie, neue Logik dort ergänzen.
 - Jede Änderung an Daten läuft über ein Zod-Schema (`applyPatch` bzw. `X.parse`) und setzt `updatedAt` und `updatedBy`.
 - Tests: `npm test` (Node-Testrunner mit tsx). Vor jedem Commit `npm run build && npm test`.
 - Nie Dienstkonto-Dateien, `.env` oder Reisedaten aus `data/` committen. Das Repository ist öffentlich.
