@@ -123,31 +123,34 @@ code { font-size: 12px; background: var(--paper-2); padding: 1px 4px; border-rad
    Größe, Farbe und `scale` nur auf dem inneren .mk. */
 .mk-anchor { line-height: 0; }
 .mk { cursor: pointer; position: relative; }
-.mk-poi { --c: #6d6d6d; border-radius: 50%; background: var(--c); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; transition: scale .12s; }
-.mk-poi:hover { scale: 1.15; }
+.mk-poi { --c: #6d6d6d; border-radius: 50%; background: var(--c); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; transition: scale .08s; }
+.mk-poi:hover, .mk-stay:hover { scale: 1.15; }
 .mk-poi.prio-Must { border-width: 3px; }
 .mk-poi.act { box-shadow: 0 0 0 3px var(--route), 0 2px 6px rgba(0,0,0,.4); }
 .mk-poi.faded { opacity: .45; }
 .mk-poi svg { display: block; }
-.zlow .mk-poi.prio-Could { scale: .7; }
+.zlow .mk-poi.prio-Could { scale: .8; }
 .zlow .mk-poi svg { opacity: .9; }
 
-.mk-stay { --c: #6d6d6d; width: 22px; height: 22px; }
-.mk-stay .dia { position: absolute; inset: 2px; transform: rotate(45deg); background: var(--c); border: 2px solid #fff; border-radius: 3px; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.mk-stay { --c: #6d6d6d; width: 30px; height: 30px; }
+.mk-stay .dia { position: absolute; inset: 4px; transform: rotate(45deg); background: var(--c); border: 2px solid #fff; border-radius: 3px; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
 .mk-stay .dia-ico { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .mk-stay.top .dia { border-color: #f5c518; }
 .mk-stay.warn .dia { outline: 2px solid var(--warn); outline-offset: 1px; }
 .mk-stay.act .dia { box-shadow: 0 0 0 3px var(--route); }
-.zlow .mk-stay { scale: .75; }
+.zlow .mk-stay { scale: .85; }
 
-.mk-night { width: 22px; height: 22px; border-radius: 4px; background: var(--stay); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center; color: #fff; font-family: var(--head); }
-.mk-night b { font-size: 13px; }
-.mk-night b.small { font-size: 10px; }
+.mk-night { width: 27px; height: 27px; border-radius: 4px; background: var(--stay); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center; color: #fff; font-family: var(--head); }
+.mk-night b { font-size: 15px; }
+.mk-night b.small { font-size: 12px; }
 .mk-night.warn { background: var(--warn); }
 .mk-night.dim { opacity: .35; }
 
-.mk-label { position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%); white-space: nowrap; font-family: var(--body); font-size: 12px; font-weight: 600; color: #1f2a33; background: rgba(255,255,255,.92); border-radius: 4px; padding: 1px 6px; box-shadow: 0 1px 2px rgba(0,0,0,.2); pointer-events: none; }
+.mk-label { line-height: 1.5; position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%); white-space: nowrap; font-family: var(--body); font-size: 12px; font-weight: 600; color: #1f2a33; background: rgba(255,255,255,.92); border-radius: 4px; padding: 1px 6px; box-shadow: 0 1px 2px rgba(0,0,0,.2); pointer-events: none; }
 .mk-night .mk-label, .mk-stay .mk-label { font-family: var(--body); }
+.mk-tip { display: none; }
+.mk:hover .mk-tip { display: block; }
+.mk-anchor:hover { z-index: 60 !important; }
 
 .ico { display: inline-flex; vertical-align: middle; }
 .maplibregl-ctrl-attrib { font-size: 10px; }

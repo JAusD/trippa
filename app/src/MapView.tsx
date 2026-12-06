@@ -88,12 +88,12 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
     const selDay = selection?.kind === "stage" ? selection.day : 0;
     const add = (el: HTMLElement, lon: number, lat: number, sel: Selection, label?: string, z = 0) => {
       el.addEventListener("click", (e) => { e.stopPropagation(); selectRef.current(sel); });
-      if (label) {
-        const l = document.createElement("span");
-        l.className = "mk-label";
-        l.textContent = label;
-        el.appendChild(l);
-      }
+      // Eigener Hover-Text statt `title`: erscheint sofort, der Browser-Tooltip erst nach ca. 1 s.
+      el.setAttribute("aria-label", el.dataset.tip ?? "");
+      const l = document.createElement("span");
+      l.className = label ? "mk-label" : "mk-label mk-tip";
+      l.textContent = label ?? el.dataset.tip ?? "";
+      el.appendChild(l);
       // MapLibre positioniert das äußere Element per `transform`. Gestaltung und Vergrößerung (scale)
       // gehören deshalb auf das innere Element, sonst verrutscht der Marker beim Zoomen und Verschieben.
       const outer = document.createElement("div");
@@ -113,8 +113,8 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
       el.className = `mk mk-poi prio-${p.priority}${act ? " act" : ""}${tab === "sleep" ? " faded" : ""}`;
       el.style.setProperty("--c", c.color);
       el.style.width = el.style.height = `${r}px`;
-      el.title = `${p.name} · ${p.priority} see`;
-      el.innerHTML = iconSvg(c.icon, Math.round(r * 0.58), "#fff");
+      el.dataset.tip = `${p.name} · ${p.priority}`;
+      el.innerHTML = iconSvg(c.icon, Math.round(r * 0.6), "#fff");
       add(el, p.lon, p.lat, { kind: "poi", id: p.id }, act || dayHit ? p.name : undefined, act ? 30 : p.priority === "Must" ? 12 : p.priority === "Should" ? 11 : 10);
     }
 
@@ -126,8 +126,8 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
         const el = document.createElement("div");
         el.className = `mk mk-stay${(s.sourceRating ?? 0) >= 4.7 ? " top" : ""}${s.sizeWarning ? " warn" : ""}${act ? " act" : ""}`;
         el.style.setProperty("--c", t.color);
-        el.title = `${s.name} · ${s.type}${s.sourceRating ? ` · ★ ${s.sourceRating.toFixed(1)}` : ""}`;
-        el.innerHTML = `<span class="dia"></span><span class="dia-ico">${iconSvg(t.icon, 13, "#fff")}</span>`;
+        el.dataset.tip = `${s.name} · ${s.type}${s.sourceRating ? ` · ★ ${s.sourceRating.toFixed(1)}` : ""}`;
+        el.innerHTML = `<span class="dia"></span><span class="dia-ico">${iconSvg(t.icon, 16, "#fff")}</span>`;
         add(el, s.lon, s.lat, { kind: "stay", id: s.id }, act ? s.name : undefined, act ? 30 : 15);
       }
     }
@@ -141,7 +141,7 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
       const on = !selDay || days.includes(selDay);
       const el = document.createElement("div");
       el.className = `mk mk-night${s.sizeWarning || s.membership ? " warn" : ""}${on ? "" : " dim"}`;
-      el.title = `${s.name} · Nacht ${days.join(", ")}`;
+      el.dataset.tip = `${s.name} · Nacht ${days.join(", ")}`;
       const lbl = days.length > 1 ? `${days[0]}–${days.at(-1)}` : String(days[0]);
       el.innerHTML = `<b${lbl.length > 2 ? ' class="small"' : ""}>${lbl}</b>`;
       add(el, s.lon, s.lat, { kind: "stage", day: days[0]! }, selDay && days.includes(selDay) ? s.name : undefined, 20);

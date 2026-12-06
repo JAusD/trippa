@@ -8,7 +8,7 @@ export interface PoiFilter { prio: Set<string>; cats: Set<string>; route: "alle"
 export interface StayFilter { types: Set<string>; minStars: number; amenities: Set<AmenityKey>; dogsOnly: boolean; hideClosed: boolean; fitsOnly: boolean }
 
 export const PRIOS = ["Must", "Should", "Could"] as const;
-export const PRIO_RADIUS = { Must: 30, Should: 24, Could: 18 } as const;
+export const PRIO_RADIUS = { Must: 38, Should: 31, Could: 25 } as const;
 
 export const AMENITIES: [AmenityKey, string, string][] = [
   ["power", "Strom", "plug-zap"], ["water", "Wasser", "droplet"], ["disposal", "Entsorgung", "recycle"],
