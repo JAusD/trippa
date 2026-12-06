@@ -1,5 +1,5 @@
 import {
-  ITEM_SCHEMAS, Trip, type ItemKind, type ItemOf, type TripBundle, type Trip as TripT,
+  ITEM_SCHEMAS, Trip, type ItemKind, type Stage, type ItemOf, type TripBundle, type Trip as TripT,
 } from "./schema.js";
 
 /**
@@ -31,6 +31,17 @@ export function applyPatch<K extends ItemKind>(kind: K, current: ItemOf<K>, patc
   next.updatedAt = new Date().toISOString();
   next.updatedBy = by;
   return ITEM_SCHEMAS[kind].parse(next) as ItemOf<K>;
+}
+
+/**
+ * Ergänzt Felder, die in älteren gespeicherten Einträgen fehlen (z. B. Stage.routes vor Phase 5).
+ * Gelesen wird ohne Schema-Prüfung; ohne diese Ergänzung stürzen App und MCP bei alten Daten ab.
+ */
+export function normalizeStage<T extends Partial<Stage>>(s: T): T & Pick<Stage, "routes" | "poiIds" | "waypoints"> {
+  return { ...s, routes: s.routes ?? [], poiIds: s.poiIds ?? [], waypoints: s.waypoints ?? [] };
+}
+export function normalizeBundle(b: TripBundle): TripBundle {
+  return { ...b, stages: b.stages.map((s) => normalizeStage(s)) };
 }
 
 export function validateTrip(t: unknown): TripT {

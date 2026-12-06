@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Store } from "./store.js";
+import { normalizeBundle, type Store } from "./store.js";
 import type { ItemKind, ItemOf, Trip, TripBundle } from "./schema.js";
 
 /** Eine JSON-Datei pro Reise in einem Ordner. Für Tests, Offline-Arbeit und Sicherungen. */
@@ -13,7 +13,7 @@ export class FileStore implements Store {
 
   private async read(tripId: string): Promise<TripBundle | null> {
     try {
-      return JSON.parse(await readFile(this.file(tripId), "utf8")) as TripBundle;
+      return normalizeBundle(JSON.parse(await readFile(this.file(tripId), "utf8")) as TripBundle);
     } catch (e: any) {
       if (e.code === "ENOENT") return null;
       throw e;

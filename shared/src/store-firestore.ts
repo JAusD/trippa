@@ -1,7 +1,7 @@
 import { applicationDefault, cert, getApps, initializeApp, type App } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { readFileSync } from "node:fs";
-import type { Store } from "./store.js";
+import { normalizeBundle, type Store } from "./store.js";
 import { ITEM_KINDS, type ItemKind, type ItemOf, type Stage, type Trip, type TripBundle } from "./schema.js";
 
 /**
@@ -42,12 +42,12 @@ export class FirestoreStore implements Store {
     const [stages, stays, pois] = await Promise.all(
       ITEM_KINDS.map(async (k) => (await ref.collection(k).get()).docs.map((d) => d.data())),
     );
-    return {
+    return normalizeBundle({
       trip: doc.data() as Trip,
       stages: (stages as Stage[]).sort((a, b) => a.day - b.day),
       stays: stays as TripBundle["stays"],
       pois: pois as TripBundle["pois"],
-    };
+    });
   }
 
   async putTrip(trip: Trip) {
