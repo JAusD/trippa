@@ -229,3 +229,16 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .info-bar { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; padding: 4px 6px 0 8px; background: inherit; }
 .info-close { width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--paper-2); color: var(--ink); font-size: 18px; line-height: 1; padding: 0; }
 .info-close:hover { background: var(--line); }
+
+/* Titelleiste einklappbar; Einstellungen im Filter-Overlay */
+.top-toggle { background: none; border: 1px solid rgba(255,255,255,.5); color: #fff; border-radius: 6px; width: 28px; height: 28px; padding: 0; font-size: 14px; }
+.top-toggle:hover { background: rgba(255,255,255,.15); }
+.ov-icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 28px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--ink-2); margin-left: auto; }
+.ov-icon.on, .ov-icon:hover { background: var(--sea); color: #fff; border-color: var(--sea); }
+.ov-settings { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
+.set-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.set-row > span:first-child { width: 48px; color: var(--ink-2); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+.set-row select { flex: 1; font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); color: var(--ink); }
+.set-row .mode { color: var(--ink-2); border-color: var(--line); }
+.set-row .btn.ghost { color: var(--ink); }
+.kbd { font-size: 10px; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; margin-left: 4px; color: var(--ink-2); }
