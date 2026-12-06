@@ -5,3 +5,4 @@ dist/
 # Firebase-Dienstkonto, niemals einchecken
 service-account*.json
 data/
+.env.local

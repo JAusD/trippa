@@ -2,14 +2,20 @@
   "name": "trippa",
   "private": true,
   "type": "module",
-  "workspaces": ["shared", "mcp", "tools"],
+  "workspaces": [
+    "shared",
+    "mcp",
+    "tools",
+    "app"
+  ],
   "scripts": {
-    "build": "npm run build -w shared && npm run build -w mcp && npm run build -w tools",
+    "build": "npm run build -w shared && npm run build -w mcp && npm run build -w tools && npm run build -w app",
     "test": "node --import tsx --test \"shared/test/*.test.ts\" \"mcp/test/*.test.ts\" \"tools/test/*.test.ts\"",
     "typecheck": "tsc -p shared && tsc -p mcp --noEmit && tsc -p tools --noEmit",
     "import:schottland": "node tools/dist/import-schottland.js",
     "backup": "node tools/dist/backup.js",
-    "mcp": "node mcp/dist/main.js"
+    "mcp": "node mcp/dist/main.js",
+    "app": "npm run build -w shared && npm run dev -w app"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

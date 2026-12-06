@@ -1,0 +1,151 @@
+/* Trippa – Atlas-Look nach der Schottland-2027-Karte */
+:root {
+  --paper: #f6f2e8;
+  --paper-2: #ece6d6;
+  --ink: #1f2a33;
+  --ink-2: #5b6670;
+  --line: #d8d0bc;
+  --sea: #5d7788;
+  --route: #c8102e;
+  --stay: #1f6b3d;
+  --warn: #d97f00;
+  --card: #fffdf7;
+  --head: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --body: "Source Sans 3", system-ui, sans-serif;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #1c2227; --paper-2: #232b31; --ink: #e8e4d8; --ink-2: #a5aeb5;
+    --line: #36414a; --sea: #8fb0c4; --card: #20272d;
+  }
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { font-family: var(--body); color: var(--ink); background: var(--paper); font-size: 14px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+code { font-size: 12px; background: var(--paper-2); padding: 1px 4px; border-radius: 3px; }
+
+.app { display: flex; flex-direction: column; height: 100%; }
+.topbar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: var(--sea); color: #fff; }
+.brand { font-family: var(--head); font-weight: 700; font-size: 22px; letter-spacing: .04em; text-transform: uppercase; }
+.topbar select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,.4); background: rgba(255,255,255,.12); color: #fff; }
+.topbar select option { color: #000; }
+.vehicle { font-size: 12px; opacity: .85; }
+.mode { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; border: 1px solid rgba(255,255,255,.5); border-radius: 10px; padding: 2px 8px; }
+.spacer { flex: 1; }
+.notice { background: var(--warn); color: #fff; padding: 6px 14px; font-size: 13px; cursor: pointer; }
+
+.btn { background: var(--sea); color: #fff; border: 0; border-radius: 6px; padding: 7px 14px; font-weight: 600; }
+.btn.ghost { background: transparent; color: inherit; border: 1px solid currentColor; opacity: .85; padding: 4px 10px; font-weight: 400; }
+.btn:disabled { opacity: .3; cursor: default; }
+.center-card { margin: 12vh auto; max-width: 440px; text-align: center; padding: 28px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+.center-card h1 { font-family: var(--head); margin-top: 0; }
+.err { color: var(--route); }
+
+.body { flex: 1; display: flex; min-height: 0; }
+.side { width: 390px; min-width: 320px; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--paper); }
+.mapbox { flex: 1; position: relative; background: #aac3d1; }
+
+.trip-head { padding: 14px 16px 8px; }
+.trip-head h1 { font-family: var(--head); font-size: 26px; margin: 0; line-height: 1.05; text-transform: uppercase; letter-spacing: .02em; }
+.sub { color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+.tabs { display: flex; border-bottom: 1px solid var(--line); padding: 0 8px; }
+.tab { flex: 1; background: none; border: 0; border-bottom: 3px solid transparent; padding: 8px 4px; font-family: var(--head); font-size: 16px; font-weight: 600; text-transform: uppercase; color: var(--ink-2); }
+.tab.on { color: var(--ink); border-color: var(--route); }
+.count { font-family: var(--body); font-size: 11px; font-weight: 600; background: var(--paper-2); color: var(--ink-2); border-radius: 9px; padding: 1px 6px; vertical-align: 1px; }
+.side-scroll { flex: 1; overflow-y: auto; padding: 8px 12px 24px; }
+
+.filters { position: sticky; top: -8px; background: var(--paper); padding: 6px 0 4px; z-index: 2; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 5px; }
+.chip { --c: var(--ink-2); display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 8px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: var(--ink-2); line-height: 18px; }
+.chip.on { border-color: var(--c); color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); font-weight: 600; }
+.chip .ico { display: inline-flex; }
+.chips.static { margin: 8px 0; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ink-2); display: inline-block; }
+.dot.prio-Must { width: 11px; height: 11px; background: var(--route); }
+.dot.prio-Should { background: #e0663c; }
+.dot.prio-Could { width: 7px; height: 7px; background: #9aa3aa; }
+.chip.dog-ja { color: var(--stay); border-color: var(--stay); }
+.chip.dog-teils { color: var(--warn); border-color: var(--warn); }
+.chip.dog-nein { color: var(--route); border-color: var(--route); }
+.chip.status-offen { color: var(--stay); border-color: var(--stay); }
+.chip.status-geschlossen { color: var(--route); border-color: var(--route); }
+
+.group { font-family: var(--head); font-size: 15px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); margin: 14px 0 4px; }
+.list { list-style: none; margin: 0; padding: 0; }
+.list li { display: flex; gap: 10px; align-items: flex-start; padding: 7px 6px; border-radius: 6px; cursor: pointer; }
+.list li:hover { background: var(--paper-2); }
+.list.compact li { padding: 4px 6px; }
+.list li.optional { opacity: .75; }
+.grow { flex: 1; min-width: 0; }
+.title { font-weight: 600; line-height: 1.25; }
+.meta { color: var(--ink-2); font-size: 12px; margin-top: 1px; }
+.stay-line { display: flex; gap: 4px; align-items: center; color: var(--stay); }
+.tag { margin-left: 6px; font-size: 10px; text-transform: uppercase; background: var(--stay); color: #fff; border-radius: 3px; padding: 0 4px; vertical-align: 2px; }
+.empty { color: var(--ink-2); text-align: center; margin: 24px 0; }
+.daynum { flex: none; width: 26px; height: 26px; border-radius: 4px; background: var(--stay); color: #fff; font-family: var(--head); font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: center; }
+.daynum.warn { background: var(--warn); }
+.daynum.small { width: 22px; height: 22px; font-size: 13px; }
+.pin { flex: none; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+.pin.prio-Must { width: 28px; height: 28px; }
+.pin.prio-Could { width: 20px; height: 20px; }
+.dia-pin { flex: none; width: 20px; height: 20px; margin: 2px; transform: rotate(45deg); border-radius: 3px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+.dia-pin .ico { transform: rotate(-45deg); display: flex; }
+.warn-line { color: var(--warn); font-size: 12px; margin-top: 2px; }
+
+.back { background: none; border: 0; color: var(--ink-2); padding: 4px 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-top: 6px; }
+.card h2 { font-family: var(--head); font-size: 24px; line-height: 1.1; margin: 2px 0 4px; }
+.card h4 { font-family: var(--head); text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); margin: 14px 0 4px; font-size: 13px; }
+.card-kicker { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--route); font-weight: 600; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--ink-2); font-size: 13px; margin: 6px 0; }
+.note { line-height: 1.45; white-space: pre-wrap; }
+.warn-box { border-left: 4px solid var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); padding: 6px 10px; margin: 8px 0; border-radius: 0 4px 4px 0; }
+.verified { font-size: 12px; color: var(--ink-2); font-style: italic; }
+.links { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 10px 0; }
+.links a { color: var(--sea); font-weight: 600; }
+.pager { display: flex; justify-content: space-between; margin-top: 16px; }
+.changed { margin-top: 12px; font-size: 11px; color: var(--ink-2); }
+.stay-mini { display: flex; gap: 10px; padding: 6px; border-radius: 6px; cursor: pointer; }
+.stay-mini:hover { background: var(--paper-2); }
+
+.amen { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 6px 0; font-size: 12px; }
+.amen.small { gap: 6px; margin: 3px 0 0; }
+.am { display: inline-flex; align-items: center; gap: 3px; }
+.am .ico { display: inline-flex; }
+.am.yes { color: var(--stay); }
+.am.no { color: var(--ink-2); text-decoration: line-through; opacity: .7; }
+.am.unk { color: var(--ink-2); opacity: .55; }
+
+/* ---------- Kartenmarker ----------
+   Achtung: MapLibre positioniert Marker über `transform`. Vergrößern deshalb nur mit `scale`. */
+.mk { cursor: pointer; }
+.mk-poi { --c: #6d6d6d; border-radius: 50%; background: var(--c); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; transition: scale .12s; }
+.mk-poi:hover { scale: 1.15; }
+.mk-poi.prio-Must { border-width: 3px; }
+.mk-poi.act { box-shadow: 0 0 0 3px var(--route), 0 2px 6px rgba(0,0,0,.4); }
+.mk-poi.faded { opacity: .45; }
+.mk-poi svg { display: block; }
+.zlow .mk-poi.prio-Could { scale: .7; }
+.zlow .mk-poi svg { opacity: .9; }
+
+.mk-stay { --c: #6d6d6d; width: 22px; height: 22px; } /* kein position: MapLibre setzt absolute */
+.mk-stay .dia { position: absolute; inset: 2px; transform: rotate(45deg); background: var(--c); border: 2px solid #fff; border-radius: 3px; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.mk-stay .dia-ico { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.mk-stay.top .dia { border-color: #f5c518; }
+.mk-stay.warn .dia { outline: 2px solid var(--warn); outline-offset: 1px; }
+.mk-stay.act .dia { box-shadow: 0 0 0 3px var(--route); }
+.zlow .mk-stay { scale: .75; }
+
+.mk-night { width: 22px; height: 22px; border-radius: 4px; background: var(--stay); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center; color: #fff; font-family: var(--head); }
+.mk-night b { font-size: 13px; }
+.mk-night b.small { font-size: 10px; }
+.mk-night.warn { background: var(--warn); }
+.mk-night.dim { opacity: .35; }
+
+.mk-label { position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%); white-space: nowrap; font-family: var(--body); font-size: 12px; font-weight: 600; color: #1f2a33; background: rgba(255,255,255,.92); border-radius: 4px; padding: 1px 6px; box-shadow: 0 1px 2px rgba(0,0,0,.2); pointer-events: none; }
+.mk-night .mk-label, .mk-stay .mk-label { font-family: var(--body); }
+
+.ico { display: inline-flex; vertical-align: middle; }
+.maplibregl-ctrl-attrib { font-size: 10px; }

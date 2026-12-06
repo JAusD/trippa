@@ -1,0 +1,193 @@
+import { useEffect, useRef } from "react";
+import * as maplibregl from "maplibre-gl";
+import { LngLatBounds, type GeoJSONSource, type Map as MlMap, type MapLayerMouseEvent } from "maplibre-gl";
+import type { FeatureCollection } from "geojson";
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+import type { Poi, Stay, TripBundle } from "@trippa/shared/browser";
+import { iconSvg } from "./icons";
+import { PROVIDERS } from "./providers";
+import { PRIO_RADIUS, type Selection, type Tab } from "./model";
+
+interface Props {
+  bundle: TripBundle;
+  pois: Poi[];
+  stays: Stay[];
+  tab: Tab;
+  selection: Selection;
+  providerId: string;
+  onSelect: (s: Selection) => void;
+  onProviderError: (msg: string) => void;
+}
+
+// Vite bündelt maplibre-gl um; den Worker daher ausdrücklich angeben.
+maplibregl.setWorkerUrl(workerUrl);
+
+const ROUTE = "#c8102e";
+const STAY_GREEN = "#1f6b3d";
+const WARN = "#d97f00";
+
+export function MapView({ bundle, pois, stays, tab, selection, providerId, onSelect, onProviderError }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const map = useRef<MlMap | null>(null);
+  const markers = useRef<maplibregl.Marker[]>([]);
+  const routeData = useRef<FeatureCollection>({ type: "FeatureCollection", features: [] });
+  const selectRef = useRef(onSelect);
+  selectRef.current = onSelect;
+
+  // Karte einmal anlegen
+  useEffect(() => {
+    const m = new maplibregl.Map({ container: box.current!, style: { version: 8, sources: {}, layers: [] }, center: [-4, 56.5], zoom: 5, attributionControl: { compact: true } });
+    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    m.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
+    const zoomClass = () => box.current?.classList.toggle("zlow", m.getZoom() < 7);
+    m.on("zoom", zoomClass);
+    zoomClass();
+    m.on("style.load", () => addRouteLayers(m, routeData.current));
+    m.on("click", "route-line", (e: MapLayerMouseEvent) => {
+      const day = e.features?.[0]?.properties?.day;
+      if (day) selectRef.current({ kind: "stage", day: Number(day) });
+    });
+    m.on("mouseenter", "route-line", () => (m.getCanvas().style.cursor = "pointer"));
+    m.on("mouseleave", "route-line", () => (m.getCanvas().style.cursor = ""));
+    map.current = m;
+    if (import.meta.env.DEV) (window as unknown as { trippaMap: MlMap }).trippaMap = m; // zum Testen
+    return () => m.remove();
+  }, []);
+
+  // Kartenanbieter wechseln
+  useEffect(() => {
+    const p = PROVIDERS.find((x) => x.id === providerId);
+    if (!p || !map.current) return;
+    let stale = false;
+    p.style().then((s) => { if (!stale) map.current!.setStyle(s); }).catch((e) => onProviderError(String(e.message ?? e)));
+    return () => { stale = true; };
+  }, [providerId, onProviderError]);
+
+  // Route
+  useEffect(() => {
+    const selDay = selection?.kind === "stage" ? selection.day : 0;
+    routeData.current = {
+      type: "FeatureCollection",
+      features: bundle.stages.filter((s) => s.waypoints.length > 1).map((s) => ({
+        type: "Feature",
+        properties: { day: s.day, sel: selDay === s.day ? 1 : 0, dim: selDay && selDay !== s.day ? 1 : 0, optional: s.optional ? 1 : 0 },
+        geometry: { type: "LineString", coordinates: s.waypoints.map(([la, lo]) => [lo, la]) },
+      })),
+    };
+    (map.current?.getSource("route") as GeoJSONSource | undefined)?.setData(routeData.current);
+  }, [bundle.stages, selection]);
+
+  // Marker
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    markers.current.forEach((mk) => mk.remove());
+    markers.current = [];
+    const cat = new Map(bundle.trip.poiCategories.map((c) => [c.key, c]));
+    const typ = new Map(bundle.trip.stayTypes.map((c) => [c.key, c]));
+    const selDay = selection?.kind === "stage" ? selection.day : 0;
+    const add = (el: HTMLElement, lon: number, lat: number, sel: Selection, label?: string, z = 0) => {
+      el.addEventListener("click", (e) => { e.stopPropagation(); selectRef.current(sel); });
+      if (label) {
+        const l = document.createElement("span");
+        l.className = "mk-label";
+        l.textContent = label;
+        el.appendChild(l);
+      }
+      el.style.zIndex = String(z);
+      markers.current.push(new maplibregl.Marker({ element: el }).setLngLat([lon, lat]).addTo(m));
+    };
+
+    // Sehenswürdigkeiten: Kreis, Größe = Priorität, Farbe + Icon = erste Kategorie
+    for (const p of pois) {
+      const c = cat.get(p.categories[0]!) ?? { color: "#6d6d6d", icon: "map-pin" };
+      const act = selection?.kind === "poi" && selection.id === p.id;
+      const dayHit = !!selDay && (p.day === selDay || bundle.stages.find((s) => s.day === selDay)?.poiIds.includes(p.id));
+      const r = PRIO_RADIUS[p.priority];
+      const el = document.createElement("div");
+      el.className = `mk mk-poi prio-${p.priority}${act ? " act" : ""}${tab === "sleep" ? " faded" : ""}`;
+      el.style.setProperty("--c", c.color);
+      el.style.width = el.style.height = `${r}px`;
+      el.title = `${p.name} · ${p.priority} see`;
+      el.innerHTML = iconSvg(c.icon, Math.round(r * 0.58), "#fff");
+      add(el, p.lon, p.lat, { kind: "poi", id: p.id }, act || dayHit ? p.name : undefined, act ? 30 : p.priority === "Must" ? 12 : p.priority === "Should" ? 11 : 10);
+    }
+
+    // Übernachtungsplätze im Tab „Übernachten“: Raute, Farbe + Icon = Typ
+    if (tab === "sleep") {
+      for (const s of stays) {
+        const t = typ.get(s.type) ?? { color: "#6d6d6d", icon: "map-pin" };
+        const act = selection?.kind === "stay" && selection.id === s.id;
+        const el = document.createElement("div");
+        el.className = `mk mk-stay${(s.sourceRating ?? 0) >= 4.7 ? " top" : ""}${s.sizeWarning ? " warn" : ""}${act ? " act" : ""}`;
+        el.style.setProperty("--c", t.color);
+        el.title = `${s.name} · ${s.type}${s.sourceRating ? ` · ★ ${s.sourceRating.toFixed(1)}` : ""}`;
+        el.innerHTML = `<span class="dia"></span><span class="dia-ico">${iconSvg(t.icon, 13, "#fff")}</span>`;
+        add(el, s.lon, s.lat, { kind: "stay", id: s.id }, act ? s.name : undefined, act ? 30 : 15);
+      }
+    }
+
+    // Geplante Nächte: grünes Quadrat mit Tageszahl, orange bei Hinweis
+    const nights = new Map<string, number[]>();
+    for (const st of bundle.stages) if (st.stayId) nights.set(st.stayId, [...(nights.get(st.stayId) ?? []), st.day]);
+    for (const [sid, days] of nights) {
+      const s = bundle.stays.find((x) => x.id === sid);
+      if (!s) continue;
+      const on = !selDay || days.includes(selDay);
+      const el = document.createElement("div");
+      el.className = `mk mk-night${s.sizeWarning || s.membership ? " warn" : ""}${on ? "" : " dim"}`;
+      el.title = `${s.name} · Nacht ${days.join(", ")}`;
+      const lbl = days.length > 1 ? `${days[0]}–${days.at(-1)}` : String(days[0]);
+      el.innerHTML = `<b${lbl.length > 2 ? ' class="small"' : ""}>${lbl}</b>`;
+      add(el, s.lon, s.lat, { kind: "stage", day: days[0]! }, selDay && days.includes(selDay) ? s.name : undefined, 20);
+    }
+  }, [bundle, pois, stays, tab, selection]);
+
+  // Ausschnitt an Auswahl anpassen
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    const b = new LngLatBounds();
+    const pad = { top: 60, bottom: 60, left: 60, right: 170 }; // rechts Platz für Beschriftungen
+    if (selection?.kind === "stage") {
+      const st = bundle.stages.find((s) => s.day === selection.day);
+      st?.waypoints.forEach(([la, lo]) => b.extend([lo, la]));
+      st?.poiIds.forEach((id) => { const p = bundle.pois.find((x) => x.id === id); if (p) b.extend([p.lon, p.lat]); });
+      const s = bundle.stays.find((x) => x.id === st?.stayId);
+      if (s) b.extend([s.lon, s.lat]);
+    } else if (selection?.kind === "poi" || selection?.kind === "stay") {
+      const it = selection.kind === "poi" ? bundle.pois.find((x) => x.id === selection.id) : bundle.stays.find((x) => x.id === selection.id);
+      if (it) { m.flyTo({ center: [it.lon, it.lat], zoom: Math.max(m.getZoom(), 10), duration: 600 }); return; }
+    } else {
+      bundle.stages.forEach((s) => s.waypoints.forEach(([la, lo]) => b.extend([lo, la])));
+      if (tab === "pois") pois.forEach((p) => b.extend([p.lon, p.lat]));
+      if (tab === "sleep") stays.forEach((s) => b.extend([s.lon, s.lat]));
+    }
+    if (!b.isEmpty()) m.fitBounds(b, { padding: pad, duration: 600, maxZoom: 12 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection, tab, bundle.trip.id]);
+
+  return <div className="mapbox" ref={box} />;
+}
+
+function addRouteLayers(m: MlMap, data: FeatureCollection) {
+  if (m.getSource("route")) return;
+  m.addSource("route", { type: "geojson", data });
+  m.addLayer({
+    id: "route-casing", type: "line", source: "route",
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#ffffff", "line-width": ["case", ["==", ["get", "sel"], 1], 9, 6], "line-opacity": ["case", ["==", ["get", "dim"], 1], 0.3, 0.9] },
+  });
+  m.addLayer({
+    id: "route-line", type: "line", source: "route",
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: {
+      "line-color": ROUTE,
+      "line-width": ["case", ["==", ["get", "sel"], 1], 6, 3.5],
+      "line-opacity": ["case", ["==", ["get", "dim"], 1], 0.3, 1],
+      "line-dasharray": ["case", ["==", ["get", "optional"], 1], ["literal", [2, 1.5]], ["literal", [1, 0]]],
+    },
+  });
+}
+
+export const COLORS = { ROUTE, STAY_GREEN, WARN };

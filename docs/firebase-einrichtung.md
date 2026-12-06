@@ -18,6 +18,24 @@ Firestore ist die zentrale Datenbank von Trippa. Sie läuft kostenlos im eigenen
 
 1. **Build → Authentication** → **Jetzt starten**.
 2. Anbieter **Google** aktivieren, Support-E-Mail wählen → **Speichern**.
+3. Unter **Einstellungen → Autorisierte Domains** muss `localhost` stehen (ist normalerweise schon eingetragen).
+
+## 3b. Web-App registrieren (Zugangsdaten für die Desktop-App)
+
+1. Zahnrad → **Projekteinstellungen** → Reiter **Allgemein** → unten **App hinzufügen** → Symbol **Web** (`</>`).
+2. Name z. B. `trippa-desktop`, Hosting **nicht** ankreuzen → **App registrieren**.
+3. Firebase zeigt ein `firebaseConfig`-Objekt. Im Repository `app/.env.example` nach `app/.env.local` kopieren und die Werte eintragen:
+
+   ```
+   VITE_FIREBASE_API_KEY=<apiKey>
+   VITE_FIREBASE_AUTH_DOMAIN=<authDomain>
+   VITE_FIREBASE_PROJECT_ID=<projectId>
+   VITE_FIREBASE_APP_ID=<appId>
+   ```
+
+   Diese Werte sind keine Geheimnisse (sie stecken in jeder Web-App). Geschützt sind die Daten durch die Regeln aus Schritt 2 und den Login. `app/.env.local` wird trotzdem nicht committet.
+4. Wichtig: Die App zeigt nur Reisen, in deren Liste `members` eure Google-Adresse steht (siehe Schritt 5).
+5. Wer die Regeln vor dem 6.12.2026 veröffentlicht hat: `firestore.rules` noch einmal hineinkopieren und veröffentlichen (neu: Regel `allow list` für die Reiseliste).
 
 ## 4. Dienstkonto für den MCP-Server
 
@@ -37,7 +55,15 @@ npm install && npm run build   # einmalig bzw. nach jedem git pull
 npm run import:schottland -- /pfad/zu/schottland-2027.html
 ```
 
-Die HTML-Datei ist die Schottland-2027-Routenkarte. Danach eure E-Mail-Adressen als Mitglieder eintragen, z. B. per KI: „Trage joachim@… und … als Mitglieder der Reise schottland-2027 ein“ (Werkzeug `update_trip`).
+Die HTML-Datei ist die Schottland-2027-Routenkarte. Danach eure E-Mail-Adressen als Mitglieder eintragen, z. B. per KI: „Trage joachim@… und … als Mitglieder der Reise schottland-2027 ein“ (Werkzeug `update_trip`). Es müssen genau die Google-Adressen sein, mit denen ihr euch in der App anmeldet.
+
+## 5b. App starten
+
+```bash
+npm run app
+```
+
+Der Browser öffnet `http://localhost:5173`. Mit `app/.env.local` erscheint „Mit Google anmelden“; Änderungen der anderen Person oder eines KI-Agenten erscheinen sofort.
 
 ## 6. Sicherung
 

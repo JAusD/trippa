@@ -10,7 +10,9 @@ service cloud.firestore {
     }
 
     match /trips/{tripId} {
-      allow read, update, delete: if isMember(tripId);
+      allow get, update, delete: if isMember(tripId);
+      // Reiseliste der App: Abfrage „members array-contains <eigene E-Mail>“.
+      allow list: if signedIn() && request.auth.token.email in resource.data.members;
       // Neue Reise: der Anlegende muss selbst Mitglied sein.
       allow create: if signedIn() && request.auth.token.email in request.resource.data.members;
 

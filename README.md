@@ -28,6 +28,19 @@ npm test
 
 Ohne Firebase speichert alles als JSON in `./data` (gut zum Ausprobieren). Für die zentrale Datenbank: [Firebase einrichten](docs/firebase-einrichtung.md).
 
+### App starten
+
+```bash
+npm run app
+```
+
+Öffnet die Karte im Browser (`http://localhost:5173`). Zwei Betriebsarten:
+
+- **Lokal** (ohne `app/.env.local`): liest die Reisen aus `./data/*.json`, nur Anzeige. Zum Ausprobieren: `TRIPPA_STORE=file npm run import:schottland -- <schottland-2027.html>`.
+- **Firestore** (mit `app/.env.local`, siehe [Schritt 3b](docs/firebase-einrichtung.md#3b-web-app-registrieren-zugangsdaten-für-die-desktop-app)): Google-Login, Daten live aus der zentralen Datenbank.
+
+Ein Installer (Tauri) folgt in Phase 6; bis dahin läuft die App im Browser über den Entwicklungsserver.
+
 ## MCP-Server einbinden
 
 Umgebungsvariablen:
