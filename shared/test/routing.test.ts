@@ -40,7 +40,7 @@ test("Polylines: HERE Flexible Polyline (Beispiel aus der Doku)", () => {
 test("Routenpunkte: Nachtplatz Vortag → Sehenswürdigkeiten → eigener Nachtplatz", () => {
   const b = bundle();
   assert.deepEqual(routePoints(b, b.stages[1]!).map((p) => p.label), ["Fort William", "Glen Coe", "Oban"]);
-  assert.deepEqual(routeVariants(b.trip.vehicle).map((v) => `${v.provider}-${v.weightT}`), ["stadia-4.4", "stadia-3.5", "here-4.4", "here-3.5"]);
+  assert.deepEqual(routeVariants(b.trip.vehicle).map((v) => `${v.provider}-${v.weightT}`), ["stadia-4.4", "stadia-3.5", "here-4.4", "here-3.5", "google-0"]);
 });
 
 test("Stadia: Anfrage mit Maßen, Antwort wird gespeichert, HERE nicht", async () => {
@@ -51,7 +51,7 @@ test("Stadia: Anfrage mit Maßen, Antwort wird gespeichert, HERE nicht", async (
   const shape2 = encodePolyline([[56.67, -5.0], [56.41, -5.47]], 6);
   const fake = async (_u: string, i?: { body?: string }) => {
     sent = JSON.parse(i!.body!);
-    return { ok: true, status: 200, text: async () => "", json: async () => ({ trip: { legs: [{ shape }, { shape: shape2 }], summary: { length: 98.44, time: 7530 } } }) };
+    return { ok: true, status: 200, text: async () => "", json: async () => ({ trip: { legs: [{ shape, summary: { length: 30.04, time: 2400 } }, { shape: shape2, summary: { length: 68.4, time: 5130 } }], summary: { length: 98.44, time: 7530 } } }) };
   };
   const r = await computeRoute({ provider: "stadia", points: routePoints(b, st), vehicle: b.trip.vehicle, weightT: 4.4, keys: {}, fetch: fake });
   assert.equal(sent.costing, "truck");
@@ -59,6 +59,7 @@ test("Stadia: Anfrage mit Maßen, Antwort wird gespeichert, HERE nicht", async (
   assert.equal(r.coords.length, 3);
   assert.equal(r.km, 98.4);
   assert.equal(r.minutes, 126);
+  assert.deepEqual(r.legs, [{ km: 30, minutes: 40 }, { km: 68.4, minutes: 86 }]);
 
   b = applyChanges(b, [storeRoute(b, 2, r, "t")]);
   const saved = b.stages[1]!;
@@ -66,6 +67,7 @@ test("Stadia: Anfrage mit Maßen, Antwort wird gespeichert, HERE nicht", async (
   assert.equal(saved.driveTime, "2:06");
   assert.equal(saved.routes.length, 1);
   assert.deepEqual(fromStageRoute(saved.routes[0]!).coords, r.coords);
+  assert.deepEqual(saved.routes[0]!.legs, r.legs);
   assert.equal(isStale(b, saved, saved.routes[0]!), false);
 
   // Ziel ändern: Route veraltet
@@ -108,4 +110,22 @@ test("Abweichungen: Abschnitt der leichten Route, den die schwere meidet", async
   assert.equal(s.length, 1);
   assert.ok(s[0]!.km > 20 && s[0]!.km < 30, `km ${s[0]!.km}`);
   assert.deepEqual(divergentSections(heavy, heavy), []);
+});
+
+test("Google: Pkw-Route, Teilstrecken, wird nicht gespeichert", async () => {
+  const b = bundle();
+  let req: any;
+  const fake = async (u: string, i?: { headers?: Record<string, string>; body?: string }) => {
+    req = { u, h: i!.headers, b: JSON.parse(i!.body!) };
+    return { ok: true, status: 200, text: async () => "", json: async () => ({ routes: [{ distanceMeters: 101500, duration: "6300s", polyline: { encodedPolyline: "_p~iF~ps|U_ulLnnqC" }, legs: [{ distanceMeters: 40000, duration: "2400s" }, { distanceMeters: 61500, duration: "3900s" }] }] }) };
+  };
+  const r = await computeRoute({ provider: "google", points: routePoints(b, b.stages[1]!), vehicle: b.trip.vehicle, weightT: 0, keys: { google: "g" }, fetch: fake });
+  assert.equal(req.h["X-Goog-Api-Key"], "g");
+  assert.equal(req.b.travelMode, "DRIVE");
+  assert.equal(req.b.intermediates.length, 1);
+  assert.ok(!req.h["X-Goog-FieldMask"].includes("steps"));
+  assert.equal(r.km, 101.5);
+  assert.equal(r.minutes, 105);
+  assert.deepEqual(r.legs, [{ km: 40, minutes: 40 }, { km: 61.5, minutes: 65 }]);
+  assert.throws(() => storeRoute(b, 2, r, "t"), /nicht dauerhaft/);
 });

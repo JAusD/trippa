@@ -1,23 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  HERE_CACHE_DAYS, PROVIDER_INFO, applyChanges, computeRoute, divergentSections, decodePolyline, encodePolyline, fromStageRoute, isStale,
+  CACHE_DAYS, PROVIDER_INFO, applyChanges, computeRoute, divergentSections, decodePolyline, encodePolyline, fromStageRoute, isStale,
   routePoints, routeVariants, storeRoute, variantKey,
   type Change, type RouteKeys, type RouteResult, type RouteVariant, type Stage, type TripBundle,
 } from "@trippa/shared/browser";
 
 /**
  * Routen in der App: Varianten (Anbieter × Gewicht) ein- und ausblenden, berechnen und parallel zeigen.
- * Stadia-Routen werden an der Etappe gespeichert, HERE-Routen nur hier im Browser (höchstens 30 Tage).
+ * Stadia-Routen werden an der Etappe gespeichert, HERE- und Google-Routen nur hier im Browser (höchstens 30 Tage).
  */
 
 export const ROUTE_KEYS: RouteKeys = {
   stadia: import.meta.env.VITE_STADIA_KEY as string | undefined,
   here: import.meta.env.VITE_HERE_KEY as string | undefined,
+  // derselbe Schlüssel wie für die Karte; in der Google Cloud muss zusätzlich die Routes API freigeschaltet sein
+  google: import.meta.env.VITE_GOOGLE_MAPS_KEY as string | undefined,
 };
-/** Stadia antwortet auf localhost auch ohne Schlüssel; HERE braucht immer einen. */
+/** Stadia antwortet auf localhost auch ohne Schlüssel; HERE und Google brauchen immer einen. */
 export const providerReady = (p: RouteVariant["provider"]) => p === "stadia" || !!ROUTE_KEYS[p];
 
-const COLOR = { stadia: "#c8102e", here: "#2a63a8" } as const;
+const COLOR = { stadia: "#c8102e", here: "#2a63a8", google: "#7b3fa0" } as const;
 const de = (n: number) => n.toLocaleString("de-DE");
 
 export interface VariantStyle { key: string; label: string; color: string; dashed: boolean; offset: number }
@@ -26,8 +28,8 @@ export function variantStyles(b: TripBundle): (VariantStyle & RouteVariant)[] {
   const vs = routeVariants(b.trip.vehicle);
   const heavy = Math.max(...vs.map((v) => v.weightT));
   return vs.map((v, i) => ({
-    ...v, key: variantKey(v), label: `${PROVIDER_INFO[v.provider].label} ${de(v.weightT)} t`,
-    color: COLOR[v.provider], dashed: v.weightT < heavy,
+    ...v, key: variantKey(v), label: v.weightT ? `${PROVIDER_INFO[v.provider].label} ${de(v.weightT)} t` : PROVIDER_INFO[v.provider].label,
+    color: COLOR[v.provider], dashed: v.weightT > 0 && v.weightT < heavy,
     offset: (i - (vs.length - 1) / 2) * 3, // Linien nebeneinander statt übereinander
   }));
 }
@@ -38,13 +40,13 @@ export interface DiffSection { day: number; provider: RouteVariant["provider"]; 
 
 export interface RouteRow { style: VariantStyle & RouteVariant; result?: RouteResult; stale: boolean; stored: boolean }
 
-// ---------- HERE-Zwischenspeicher im Browser ----------
+// ---------- Zwischenspeicher im Browser (HERE, Google) ----------
 const CACHE = "trippa.hereRoutes";
 type Cached = Omit<RouteResult, "coords"> & { polyline: string };
 function loadCache(): Record<string, Cached> {
   try {
     const all = JSON.parse(localStorage.getItem(CACHE) ?? "{}") as Record<string, Cached>;
-    const limit = Date.now() - HERE_CACHE_DAYS * 864e5;
+    const limit = Date.now() - CACHE_DAYS * 864e5;
     const fresh = Object.fromEntries(Object.entries(all).filter(([, v]) => Date.parse(v.computedAt) > limit));
     if (Object.keys(fresh).length !== Object.keys(all).length) localStorage.setItem(CACHE, JSON.stringify(fresh));
     return fresh;
@@ -135,6 +137,20 @@ export function useRoutes(bundle: TripBundle | null, onCommit: ((c: Change[]) =>
     () => (showDiffs ? diffs.filter((d) => shown.has(styles.find((s) => s.provider === d.provider && s.weightT === d.lightT)?.key ?? "")) : []),
     [diffs, showDiffs, shown, styles]);
 
+  /** Summe je Variante über alle Etappen mit aktueller Route (für die Reiseübersicht). */
+  const totals = useMemo(() => {
+    if (!bundle) return [];
+    return styles.map((style) => {
+      let km = 0, minutes = 0, n = 0;
+      for (const st of bundle.stages) {
+        const row = rows(st).find((x) => x.style.key === style.key);
+        if (row?.result && !row.stale) { km += row.result.km; minutes += row.result.minutes; n++; }
+      }
+      return { style, km, minutes, n, of: bundle.stages.length };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bundle, mem, styles]);
+
   /** Tage, deren Skizze gezeigt wird: immer, wenn gewünscht, sonst nur ohne berechnete Route. */
   const sketchDays = useMemo(() => {
     if (!bundle) return new Set<number>();
@@ -159,7 +175,7 @@ export function useRoutes(bundle: TripBundle | null, onCommit: ((c: Change[]) =>
           const r = await computeRoute({ provider: v.provider, points, vehicle: b.trip.vehicle, weightT: v.weightT, keys: ROUTE_KEYS });
           const k = memKey(b.trip.id, st0.id, v.key);
           setMem((m) => new Map(m).set(k, r));
-          if (v.provider === "here") saveCache(k, r);
+          if (!PROVIDER_INFO[v.provider].storable) saveCache(k, r);
           if (PROVIDER_INFO[v.provider].storable && onCommit) {
             b = applyChanges(b, [storeRoute(b, st0.day, r, by)]);
             changed = true;
@@ -178,7 +194,7 @@ export function useRoutes(bundle: TripBundle | null, onCommit: ((c: Change[]) =>
     setProgress(null);
   }
 
-  return { styles, shown, setShown, sketch, setSketch, showDiffs, setShowDiffs, diffs, shownDiffs, rows, lines, sketchDays, compute, progress, errors, clearErrors: () => setErrors([]) };
+  return { totals, styles, shown, setShown, sketch, setSketch, showDiffs, setShowDiffs, diffs, shownDiffs, rows, lines, sketchDays, compute, progress, errors, clearErrors: () => setErrors([]) };
 }
 
 export type RoutesState = ReturnType<typeof useRoutes>;

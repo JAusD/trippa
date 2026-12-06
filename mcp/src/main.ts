@@ -7,6 +7,7 @@
  *   TRIPPA_USER             Name für „geändert von“ (Standard: ki-agent)
  *   TRIPPA_STADIA_KEY       API-Schlüssel Stadia Maps (Routing, optional)
  *   TRIPPA_HERE_KEY         API-Schlüssel HERE (Routing, optional)
+ *   TRIPPA_GOOGLE_KEY       API-Schlüssel Google Routes API (Pkw-Vergleich, optional)
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -15,7 +16,7 @@ import { TOOLS, type Ctx } from "./tools.js";
 
 const ctx: Ctx = {
   store: storeFromEnv(), actor: actorFromEnv(),
-  routeKeys: { stadia: process.env.TRIPPA_STADIA_KEY, here: process.env.TRIPPA_HERE_KEY },
+  routeKeys: { stadia: process.env.TRIPPA_STADIA_KEY, here: process.env.TRIPPA_HERE_KEY, google: process.env.TRIPPA_GOOGLE_KEY },
 };
 const server = new McpServer(
   { name: "trippa", version: "0.1.0" },
