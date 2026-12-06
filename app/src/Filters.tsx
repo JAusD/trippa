@@ -57,14 +57,14 @@ export function FilterOverlay(p: Props) {
             ))}
           </div>
         )}
-        {filterable && (
-          <button className="ov-toggle" onClick={() => p.onOpen(!p.open)} aria-expanded={p.open}>
-            <span>Filter</span>
-            {active > 0 && <span className="badge">{active}</span>}
-            <span className="count">{tab === "pois" ? p.poiCount : p.stayCount}</span>
-            <span className="chev">{p.open ? "▴" : "▾"}</span>
-          </button>
-        )}
+        {/* Immer gleich breit: Zähler auch bei 0 und auch im Tab Etappen (dort ohne Filter), damit die Kopfzeile nicht umbricht */}
+        <button className="ov-toggle" onClick={() => filterable && p.onOpen(!p.open)} aria-expanded={filterable && p.open} disabled={!filterable}
+          title={filterable ? "Filter ein-/ausklappen" : "Im Tab Etappen gibt es keine Filter"}>
+          <span>Filter</span>
+          <span className={`badge${active ? "" : " zero"}`}>{active}</span>
+          {filterable && <span className="count">{tab === "pois" ? p.poiCount : p.stayCount}</span>}
+          <span className="chev">{filterable ? (p.open ? "▴" : "▾") : ""}</span>
+        </button>
         {p.settings && (
           <button className={`ov-icon${settingsOpen ? " on" : ""}`} onClick={() => setSettingsOpen(!settingsOpen)}
             title="Reise und Karte" aria-label="Reise und Karte" aria-expanded={settingsOpen}>
