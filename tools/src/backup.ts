@@ -4,7 +4,7 @@ import { FileStore, storeFromEnv } from "@trippa/shared";
 
 const [tripId, dir] = process.argv.slice(2);
 if (!tripId || !dir) {
-  console.error("Aufruf: tsx tools/src/backup.ts <tripId|alle> <zielordner>");
+  console.error("Aufruf: npm run backup -- <tripId|alle> <zielordner>");
   process.exit(1);
 }
 const src = storeFromEnv();

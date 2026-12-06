@@ -7,8 +7,9 @@
     "build": "npm run build -w shared && npm run build -w mcp && npm run build -w tools",
     "test": "node --import tsx --test \"shared/test/*.test.ts\" \"mcp/test/*.test.ts\" \"tools/test/*.test.ts\"",
     "typecheck": "tsc -p shared && tsc -p mcp --noEmit && tsc -p tools --noEmit",
-    "import:schottland": "tsx tools/src/import-schottland.ts",
-    "mcp": "tsx mcp/src/main.ts"
+    "import:schottland": "node tools/dist/import-schottland.js",
+    "backup": "node tools/dist/backup.js",
+    "mcp": "node mcp/dist/main.js"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

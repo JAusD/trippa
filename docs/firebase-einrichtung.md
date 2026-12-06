@@ -33,6 +33,7 @@ Der MCP-Server läuft auf eurem Rechner und greift mit einem Dienstkonto auf Fir
 
 ```bash
 export TRIPPA_SERVICE_ACCOUNT=~/.config/trippa/service-account.json
+npm install && npm run build   # einmalig bzw. nach jedem git pull
 npm run import:schottland -- /pfad/zu/schottland-2027.html
 ```
 
@@ -43,5 +44,5 @@ Die HTML-Datei ist die Schottland-2027-Routenkarte. Danach eure E-Mail-Adressen 
 Bis die automatische Sicherung nach Drive kommt (Phase 5), sichert dieser Befehl eine Reise als JSON-Datei:
 
 ```bash
-TRIPPA_SERVICE_ACCOUNT=… npx tsx tools/src/backup.ts schottland-2027 ~/Google\ Drive/Trippa-Backup
+TRIPPA_SERVICE_ACCOUNT=… npm run backup -- schottland-2027 ~/Google\ Drive/Trippa-Backup
 ```
