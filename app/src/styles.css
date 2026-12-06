@@ -219,3 +219,6 @@ code { font-size: 12px; background: var(--paper-2); padding: 1px 4px; border-rad
 .mk-draft { width: 22px; height: 22px; border-radius: 50%; background: var(--route); border: 3px solid #fff; box-shadow: 0 0 0 0 rgba(200,16,46,.6); animation: pulse 1.4s infinite; }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(200,16,46,.6); } 100% { box-shadow: 0 0 0 16px rgba(200,16,46,0); } }
 .row .btn { white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.grip { cursor: grab; color: var(--ink-2); font-size: 16px; padding: 0 2px; user-select: none; touch-action: none; }
+.grip:hover { color: var(--ink); }
+body.dragging, body.dragging * { cursor: grabbing !important; user-select: none; }
