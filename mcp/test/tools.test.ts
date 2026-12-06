@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FileStore } from "@trippa/shared";
+import { FileStore, requestPinchCheck } from "@trippa/shared";
 import { TOOLS, type Ctx } from "../src/tools.js";
 
 const tool = (n: string) => TOOLS.find((t) => t.name === n)! as any;
@@ -61,4 +61,23 @@ test("compute_route speichert Stadia-Routen, HERE nur als Antwort", async () => 
   assert.equal(t.stages[0].km, 120);
   assert.equal(t.stages[0].driveTime, "2:30");
   assert.deepEqual(t.stages[0].routes.map((x: any) => x.weightT), [4.4, 3.5]);
+});
+
+test("Engstellen-Recherche: offene Aufträge lesen und beantworten", async () => {
+  const run = (n: string, a: any) => tool(n).run(ctx, a);
+  await run("create_trip", { name: "Pinch Test", startDate: "2028-07-01", endDate: "2028-07-05" });
+  await run("set_stage", { tripId: "pinch-test", day: 1, title: "A → B", waypoints: [], poiIds: [], optional: false });
+  const b = (await ctx.store.getTrip("pinch-test"))!;
+  const ch = requestPinchCheck(b, 1, { provider: "here", lightT: 3.5, heavyT: 4.4, km: 2, coords: [[54.95, -1.95], [54.96, -1.96]], roads: ["A68"] }, "anna");
+  await ctx.store.putItem("pinch-test", "stages", (ch as any).item);
+  const open = await run("list_pinch_checks", { tripId: "pinch-test", status: "offen" });
+  assert.equal(open.checks.length, 1);
+  assert.equal(open.checks[0].provider, "HERE");
+  assert.match(open.checks[0].links.osm, /openstreetmap/);
+  const id = open.checks[0].checkId;
+  const a = await run("answer_pinch_check", { tripId: "pinch-test", day: 1, checkId: id, summary: "Sperrung A68 bis April 2027", cause: "sperrung", relevant: "ja", validUntil: "2027-04-30", sources: [] });
+  assert.equal(a.status, "erledigt");
+  assert.equal((await run("list_pinch_checks", { tripId: "pinch-test", status: "offen" })).checks.length, 0);
+  const t = await run("get_trip", { tripId: "pinch-test" });
+  assert.deepEqual(t.stages[0].pinchChecks, { offen: 0, erledigt: 1 });
 });

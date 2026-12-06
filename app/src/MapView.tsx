@@ -28,6 +28,9 @@ interface Props {
   /** Engstellen: Abschnitte der leichten Route, die die schwere meidet. */
   diffs?: DiffSection[];
   sketchDays?: Set<number>;
+  /** Klick auf eine Engstelle; activeDiff hebt die geöffnete hervor. */
+  onDiffClick?: (day: number, id: string) => void;
+  activeDiff?: string | null;
 }
 
 // Vite bündelt maplibre-gl um; den Worker daher ausdrücklich angeben.
@@ -37,7 +40,7 @@ const ROUTE = "#c8102e";
 const STAY_GREEN = "#1f6b3d";
 const WARN = "#d97f00";
 
-export function MapView({ bundle, pois, stays, tab, selection, providerId, onSelect, onProviderError, picking, onMapClick, draftPos, routeLines, sketchDays, diffs }: Props) {
+export function MapView({ bundle, pois, stays, tab, selection, providerId, onSelect, onProviderError, picking, onMapClick, draftPos, routeLines, sketchDays, diffs, onDiffClick, activeDiff }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
   const markers = useRef<maplibregl.Marker[]>([]);
@@ -46,6 +49,8 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
   const diffData = useRef<FeatureCollection>({ type: "FeatureCollection", features: [] });
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
+  const diffClickRef = useRef(onDiffClick);
+  diffClickRef.current = onDiffClick;
   const pickRef = useRef<{ on: boolean; cb?: (lon: number, lat: number) => void }>({ on: false });
   pickRef.current = { on: !!picking, cb: onMapClick };
   const draftMarker = useRef<maplibregl.Marker | null>(null);
@@ -67,10 +72,19 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
       m.on("mousemove", layer, (e: MapLayerMouseEvent) => {
         const p = e.features?.[0]?.properties;
         if (!p) return;
-        m.getCanvas().style.cursor = "help";
-        pop.setLngLat(e.lngLat).setHTML(`<b>Engstelle Tag ${p.day}</b><br>Nur die ${p.lightT}-t-Route fährt hier (${p.km} km). Die ${p.heavyT}-t-Route meidet den Abschnitt, vermutlich wegen einer Gewichts-, Höhen- oder Lkw-Beschränkung. Anbieter: ${p.provider === "here" ? "HERE" : p.provider === "google" ? "Google" : "Stadia"}.`).addTo(m);
+        m.getCanvas().style.cursor = "pointer";
+        pop.setLngLat(e.lngLat).setHTML(`<b>Engstelle Tag ${p.day}</b><br>Nur die ${p.lightT}-t-Route fährt hier (${p.km} km). Die ${p.heavyT}-t-Route meidet den Abschnitt, vermutlich wegen einer Gewichts-, Höhen- oder Lkw-Beschränkung. Anbieter: ${p.provider === "here" ? "HERE" : p.provider === "google" ? "Google" : "Stadia"}.${p.status ? `<br>Recherche: ${p.status}` : ""}<br><i>Klicken: Ursache prüfen</i>`).addTo(m);
       });
       m.on("mouseleave", layer, () => { m.getCanvas().style.cursor = ""; pop.remove(); });
+      m.on("click", layer, (e: MapLayerMouseEvent) => {
+        if (pickRef.current.on) return;
+        const p = e.features?.[0]?.properties;
+        if (!p) return;
+        e.preventDefault();
+        pop.remove();
+        fromMap.current = true;
+        diffClickRef.current?.(Number(p.day), String(p.id));
+      });
     }
     m.on("click", (e) => {
       if (pickRef.current.on) pickRef.current.cb?.(e.lngLat.lng, e.lngLat.lat);
@@ -125,7 +139,10 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
     diffData.current = {
       type: "FeatureCollection",
       features: (diffs ?? []).flatMap((d) => {
-        const props = { day: d.day, provider: d.provider, km: fmt(d.km), lightT: fmt(d.lightT), heavyT: fmt(d.heavyT), dim: selDay && selDay !== d.day ? 1 : 0 };
+        const props = {
+          id: d.id, day: d.day, provider: d.provider, km: fmt(d.km), lightT: fmt(d.lightT), heavyT: fmt(d.heavyT),
+          dim: selDay && selDay !== d.day ? 1 : 0, act: activeDiff === d.id ? 1 : 0, status: d.check?.status ?? "",
+        };
         const mid = d.coords[Math.floor(d.coords.length / 2)]!;
         return [
           { type: "Feature" as const, properties: props, geometry: { type: "LineString" as const, coordinates: d.coords.map(([la, lo]) => [lo, la]) } },
@@ -135,7 +152,7 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
     };
     (map.current?.getSource("road") as GeoJSONSource | undefined)?.setData(roadData.current);
     (map.current?.getSource("diff") as GeoJSONSource | undefined)?.setData(diffData.current);
-  }, [bundle.stages, selection, routeLines, sketchDays, diffs]);
+  }, [bundle.stages, selection, routeLines, sketchDays, diffs, activeDiff]);
 
   // Marker
   useEffect(() => {
@@ -287,7 +304,10 @@ function addRouteLayers(m: MlMap, data: FeatureCollection, roads: FeatureCollect
   m.addLayer({
     id: "diff-line", type: "line", source: "diff", filter: ["==", ["geometry-type"], "LineString"],
     layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": "#ff8c00", "line-width": 16, "line-opacity": ["case", ["==", ["get", "dim"], 1], 0.15, 0.45] },
+    paint: {
+      "line-color": ["case", ["==", ["get", "act"], 1], "#e05a00", "#ff8c00"], "line-width": ["case", ["==", ["get", "act"], 1], 22, 16],
+      "line-opacity": ["case", ["==", ["get", "act"], 1], 0.7, ["==", ["get", "dim"], 1], 0.15, 0.45],
+    },
   });
   m.addLayer({
     id: "road-casing", type: "line", source: "road",
@@ -311,7 +331,8 @@ function addRouteLayers(m: MlMap, data: FeatureCollection, roads: FeatureCollect
   m.addLayer({
     id: "diff-dot", type: "circle", source: "diff", filter: ["==", ["geometry-type"], "Point"],
     paint: {
-      "circle-radius": 7, "circle-color": "#ff8c00", "circle-stroke-color": "#ffffff", "circle-stroke-width": 2,
+      "circle-radius": ["case", ["==", ["get", "act"], 1], 9, 7],
+      "circle-color": ["match", ["get", "status"], "erledigt", "#1f6b3d", "offen", "#2a63a8", "#ff8c00"], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2,
       "circle-opacity": ["case", ["==", ["get", "dim"], 1], 0.3, 1], "circle-stroke-opacity": ["case", ["==", ["get", "dim"], 1], 0.3, 1],
     },
   });

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  CACHE_DAYS, PROVIDER_INFO, applyChanges, computeRoute, divergentSections, decodePolyline, encodePolyline, fromStageRoute, isStale,
+  CACHE_DAYS, PROVIDER_INFO, applyChanges, computeRoute, dropPinchCheck, matchPinchCheck, pinchId, requestPinchCheck, sectionPoints, divergentSections, decodePolyline, encodePolyline, fromStageRoute, isStale,
   routePoints, routeVariants, storeRoute, variantKey,
-  type Change, type RouteKeys, type RouteResult, type RouteVariant, type Stage, type TripBundle,
+  type Change, type OsmFinding, type PinchCheck, type RouteKeys, type RouteResult, type RouteVariant, type Stage, type TripBundle,
 } from "@trippa/shared/browser";
 
 /**
@@ -36,7 +36,14 @@ export function variantStyles(b: TripBundle): (VariantStyle & RouteVariant)[] {
 
 export interface RouteLine { day: number; key: string; color: string; dashed: boolean; offset: number; stale: boolean; coords: [number, number][] }
 /** Abschnitt einer leichten Route, den die schwere Variante desselben Anbieters meidet. */
-export interface DiffSection { day: number; provider: RouteVariant["provider"]; color: string; km: number; lightT: number; heavyT: number; coords: [number, number][] }
+export interface DiffSection {
+  /** ID des passenden Rechercheauftrags oder die ID, die ein neuer Auftrag bekäme. */
+  id: string;
+  day: number; provider: RouteVariant["provider"]; color: string; km: number; lightT: number; heavyT: number; coords: [number, number][];
+  check?: PinchCheck;
+}
+/** Eintrag der Engstellen-Liste einer Etappe: ein Abschnitt (mit oder ohne Auftrag) oder ein Auftrag, dessen Route hier nicht geladen ist. */
+export interface PinchItem { id: string; day: number; diff?: DiffSection; check?: PinchCheck }
 
 export interface RouteRow { style: VariantStyle & RouteVariant; result?: RouteResult; stale: boolean; stored: boolean }
 
@@ -126,7 +133,9 @@ export function useRoutes(bundle: TripBundle | null, onCommit: ((c: Change[]) =>
           .sort((a, b) => b.style.weightT - a.style.weightT)[0];
         if (!heavy?.result || !light.result) continue;
         for (const d of divergentSections(light.result.coords, heavy.result.coords)) {
-          out.push({ day: st.day, provider: light.style.provider, color: light.style.color, km: d.km, lightT: light.style.weightT, heavyT: heavy.style.weightT, coords: d.coords });
+          const base = { day: st.day, provider: light.style.provider, color: light.style.color, km: d.km, lightT: light.style.weightT, heavyT: heavy.style.weightT, coords: d.coords };
+          const check = matchPinchCheck(st.pinchChecks, base);
+          out.push({ ...base, id: check?.id ?? pinchId(base.provider, base.lightT, sectionPoints(d.coords).mid), check });
         }
       }
     }
@@ -136,6 +145,37 @@ export function useRoutes(bundle: TripBundle | null, onCommit: ((c: Change[]) =>
   const shownDiffs = useMemo(
     () => (showDiffs ? diffs.filter((d) => shown.has(styles.find((s) => s.provider === d.provider && s.weightT === d.lightT)?.key ?? "")) : []),
     [diffs, showDiffs, shown, styles]);
+
+  // ---------- Engstellen anklicken und recherchieren ----------
+  const [active, setActive] = useState<{ day: number; id: string } | null>(null);
+  useEffect(() => setActive(null), [bundle?.trip.id]);
+
+  /** Engstellen einer Etappe: berechnete Abschnitte und Aufträge, deren Route in diesem Browser fehlt. */
+  function pinchItems(day: number): PinchItem[] {
+    const st = bundle?.stages.find((s) => s.day === day);
+    if (!st) return [];
+    const ds = diffs.filter((d) => d.day === day);
+    const items: PinchItem[] = ds.map((d) => ({ id: d.id, day, diff: d, check: d.check }));
+    for (const c of st.pinchChecks) if (!ds.some((d) => d.check?.id === c.id)) items.push({ id: c.id, day, check: c });
+    return items;
+  }
+  const activeItem = active ? pinchItems(active.day).find((x) => x.id === active.id) : undefined;
+
+  async function commitOne(c: Change): Promise<boolean> {
+    return onCommit ? onCommit([c]) : false;
+  }
+  /** Rechercheauftrag anlegen oder erneuern. */
+  async function requestCheck(d: DiffSection, extra: { roads?: string[]; osm?: OsmFinding[]; note?: string }): Promise<boolean> {
+    if (!bundle) return false;
+    const ch = requestPinchCheck(bundle, d.day, { provider: d.provider, lightT: d.lightT, heavyT: d.heavyT, km: d.km, coords: d.coords, ...extra }, by);
+    const ok = await commitOne(ch);
+    if (ok && ch.op === "put") setActive({ day: d.day, id: (ch.item as Stage).pinchChecks.find((c) => matchPinchCheck([c], d))?.id ?? d.id });
+    return ok;
+  }
+  async function dropCheck(day: number, id: string): Promise<boolean> {
+    if (!bundle) return false;
+    return commitOne(dropPinchCheck(bundle, day, id, by));
+  }
 
   /** Summe je Variante über alle Etappen mit aktueller Route (für die Reiseübersicht). */
   const totals = useMemo(() => {
@@ -194,7 +234,7 @@ export function useRoutes(bundle: TripBundle | null, onCommit: ((c: Change[]) =>
     setProgress(null);
   }
 
-  return { totals, styles, shown, setShown, sketch, setSketch, showDiffs, setShowDiffs, diffs, shownDiffs, rows, lines, sketchDays, compute, progress, errors, clearErrors: () => setErrors([]) };
+  return { active, setActive, activeItem, pinchItems, requestCheck, dropCheck, canCommit: !!onCommit, totals, styles, shown, setShown, sketch, setSketch, showDiffs, setShowDiffs, diffs, shownDiffs, rows, lines, sketchDays, compute, progress, errors, clearErrors: () => setErrors([]) };
 }
 
 export type RoutesState = ReturnType<typeof useRoutes>;

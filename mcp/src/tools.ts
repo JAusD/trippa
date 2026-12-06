@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   AMENITY_ICONS, DEFAULT_POI_CATEGORIES, DEFAULT_STAY_TYPES, DogPolicy, Poi, Priority, Stage, Stay, Trip, Vehicle,
-  NO_DIMENSIONS, PROVIDER_INFO, ROUTE_PROVIDERS, applyPatch, computeRoute, distanceKm, isStale, routePoints, routeWeights, slugify, storeRoute, toKml,
+  NO_DIMENSIONS, PROVIDER_INFO, PinchCause, answerPinchCheck, googleMapsLink, osmLink, ROUTE_PROVIDERS, applyPatch, computeRoute, distanceKm, isStale, routePoints, routeWeights, slugify, storeRoute, toKml,
   type ItemKind, type RouteKeys, type RouteProviderId, type Store, type TripBundle,
 } from "@trippa/shared";
 
@@ -26,7 +26,7 @@ export interface Ctx {
 const META = { id: true, updatedAt: true, updatedBy: true } as const;
 const PoiFields = Poi.omit(META);
 const StayFields = Stay.omit(META);
-const StageFields = Stage.omit({ ...META, routes: true }); // Routen nur über compute_route
+const StageFields = Stage.omit({ ...META, routes: true, pinchChecks: true }); // Routen nur über compute_route, Aufträge über answer_pinch_check
 const tripId = z.string().describe("ID der Reise, z. B. schottland-2027 (siehe list_trips)");
 const unset = z.array(z.string()).optional().describe("Optionale Felder, die entfernt werden sollen");
 
@@ -108,6 +108,7 @@ export const TOOLS = [
           stay: s.stayId ? { id: s.stayId, name: stay.get(s.stayId)?.name } : null,
           pois: s.poiIds.map((pid) => ({ id: pid, name: poi.get(pid)?.name, priority: poi.get(pid)?.priority })),
           routes: s.routes.length ? s.routes.map((r) => ({ provider: r.provider, weightT: r.weightT, km: r.km, minutes: r.minutes, stale: isStale(b, s, r) || undefined })) : undefined,
+          pinchChecks: s.pinchChecks.length ? { offen: s.pinchChecks.filter((c) => c.status === "offen").length, erledigt: s.pinchChecks.filter((c) => c.status === "erledigt").length } : undefined,
         })),
       };
     },
@@ -290,6 +291,57 @@ export const TOOLS = [
         }
       }
       return { day, points: points.map((p) => p.label), routes: out };
+    },
+  }),
+
+  def({
+    name: "list_pinch_checks", title: "Engstellen-Recherchen auflisten", readOnly: true,
+    description: "Listet Rechercheaufträge zu Engstellen, die in der App angelegt wurden. Eine Engstelle ist ein Abschnitt, den nur die leichte Route (z. B. 3,5 t) nimmt, während die schwere Route (zulässiges Gesamtgewicht) ihn meidet. " +
+      "So erledigst du einen Auftrag: 1. Ort bestimmen (Straßen in roads, Koordinaten from/mid/to, Links). 2. Mit der Websuche nach dem Grund suchen: Brücken oder Straßen mit Gewichts-, Höhen-, Längen- oder Breitenbeschränkung, Lkw-Verbote, Baustellen und Sperrungen " +
+      "(in Großbritannien z. B. one.network und die Seiten des Councils, in Deutschland Baustelleninfos der Länder), dazu den OSM-Befund in osm prüfen. HERE berücksichtigt aktuelle Sperrungen, Stadia (OpenStreetMap) nur eingetragene Beschränkungen. " +
+      "3. Mit answer_pinch_check eine kurze deutsche Antwort mit Ursache, Gültigkeit und Quellen eintragen. Keine Inhalte aus Park4Night übernehmen.",
+    input: { tripId, status: z.enum(["offen", "erledigt", "alle"]).default("offen") },
+    async run(ctx, { tripId: tid, status }) {
+      const b = await bundle(ctx, tid);
+      const v = b.trip.vehicle;
+      const out = [];
+      for (const s of b.stages) for (const c of s.pinchChecks) {
+        if ((status ?? "offen") !== "alle" && c.status !== (status ?? "offen")) continue;
+        out.push({
+          day: s.day, stageTitle: s.title, checkId: c.id, status: c.status,
+          provider: PROVIDER_INFO[c.provider].label, lightT: c.lightT, heavyT: c.heavyT, km: c.km,
+          from: c.from, mid: c.mid, to: c.to, roads: c.roads,
+          osm: c.osm.map((f) => `${f.relevant ? "⚠ " : ""}${f.name ? f.name + ": " : ""}${f.reason} (${f.osm}, ${f.tag}=${f.value})`),
+          note: c.note, requestedBy: c.requestedBy, requestedAt: c.requestedAt,
+          links: { osm: osmLink(c.mid), google: googleMapsLink(c.mid) },
+          answer: c.answer,
+        });
+      }
+      return {
+        vehicle: { heightM: v.heightM, lengthM: Math.max(v.lengthM, v.lengthWithRackM ?? 0), widthM: v.widthM, weightT: v.weightT, lightWeightT: v.lightWeightT ?? 3.5 },
+        checks: out,
+        hint: out.length ? undefined : "Keine Aufträge mit diesem Status.",
+      };
+    },
+  }),
+
+  def({
+    name: "answer_pinch_check", title: "Engstellen-Recherche eintragen",
+    description: "Trägt das Ergebnis einer Engstellen-Recherche ein und setzt den Auftrag auf erledigt. Die App zeigt die Antwort an der Engstelle. " +
+      "summary: 1–4 Sätze auf Deutsch (was, wo, für wen, bis wann). cause: gewicht, hoehe, laenge, breite, lkw-verbot, baustelle, sperrung, datenfehler (Beschränkung in den Kartendaten falsch oder veraltet), sonstiges, unklar. " +
+      "relevant: ja, wenn die Beschränkung das Fahrzeug mit zulässigem Gesamtgewicht betrifft, nein, wenn nicht (z. B. Datenfehler oder gilt nur für Lkw über 7,5 t), sonst unklar. sources: Links, auf die sich die Antwort stützt.",
+    input: {
+      tripId, day: z.number().int().positive(), checkId: z.string(),
+      summary: z.string().min(1), cause: PinchCause, relevant: z.enum(["ja", "nein", "unklar"]),
+      validUntil: z.string().optional().describe("Datum JJJJ-MM-TT, bis wann eine Baustelle oder Sperrung gilt"),
+      sources: z.array(z.object({ label: z.string().min(1), url: z.string().url() })).default([]),
+    },
+    async run(ctx, { tripId: tid, day, checkId, ...a }) {
+      const b = await bundle(ctx, tid);
+      const ch = answerPinchCheck(b, day, checkId, { ...a, sources: a.sources ?? [] }, ctx.actor);
+      if (ch.op === "put") await ctx.store.putItem(tid, "stages", ch.item as Stage);
+      const st = (ch as { item: Stage }).item;
+      return st.pinchChecks.find((c) => c.id === checkId);
     },
   }),
 
