@@ -5,6 +5,7 @@ import { login, logout, watchUser } from "./firebase";
 import { MapView } from "./MapView";
 import { DetailCard, Sidebar, type Props as SideProps } from "./Sidebar";
 import { FilterOverlay } from "./Filters";
+import { InfoCard } from "./InfoCard";
 import { PROVIDERS, defaultProvider } from "./providers";
 import type { Change } from "@trippa/shared/browser";
 import { addStage, deleteChanges, draftToChanges, poiDraft, stageDraft, stayDraft, type Draft } from "./Editor";
@@ -237,10 +238,7 @@ export function App() {
             poiFilter={poiFilter!} onPoiFilter={setPoiFilter} stayFilter={stayFilter!} onStayFilter={setStayFilter}
             poiCount={pois.length} stayCount={stays.length} />
           {!sideOpen && selection && !draft && (
-            <div className="overlay info-overlay" role="dialog" aria-label="Infokarte">
-              <button className="info-close" onClick={() => setSelection(null)} aria-label="Infokarte schließen" title="Schließen (Esc)">×</button>
-              <DetailCard {...sideProps} />
-            </div>
+            <InfoCard onClose={() => setSelection(null)}><DetailCard {...sideProps} /></InfoCard>
           )}
           <MapView bundle={bundle} pois={pois} stays={stays} tab={tab} selection={selection}
             providerId={providerId} onSelect={select} onProviderError={onProviderError}
