@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.log
+.env
+# Firebase-Dienstkonto, niemals einchecken
+service-account*.json
+data/

@@ -1,0 +1,325 @@
+import { z } from "zod";
+import {
+  AMENITY_ICONS, DEFAULT_POI_CATEGORIES, DEFAULT_STAY_TYPES, DogPolicy, Poi, Priority, Stage, Stay, Trip, Vehicle,
+  applyPatch, distanceKm, slugify, toKml,
+  type ItemKind, type Store, type TripBundle,
+} from "@trippa/shared";
+
+/** Ein MCP-Werkzeug: Name, Beschreibung für die KI, Eingabeschema und Ausführung gegen die Speicherschicht. */
+export interface ToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
+  name: string;
+  title: string;
+  description: string;
+  input: S;
+  readOnly?: boolean;
+  run(ctx: Ctx, args: z.infer<z.ZodObject<S>>): Promise<unknown>;
+}
+export interface Ctx { store: Store; actor: string }
+
+const META = { id: true, updatedAt: true, updatedBy: true } as const;
+const PoiFields = Poi.omit(META);
+const StayFields = Stay.omit(META);
+const StageFields = Stage.omit(META);
+const tripId = z.string().describe("ID der Reise, z. B. schottland-2027 (siehe list_trips)");
+const unset = z.array(z.string()).optional().describe("Optionale Felder, die entfernt werden sollen");
+
+function def<S extends z.ZodRawShape>(d: ToolDef<S>): ToolDef<S> { return d; }
+
+async function bundle(ctx: Ctx, id: string): Promise<TripBundle> {
+  const b = await ctx.store.getTrip(id);
+  if (!b) throw new Error(`Reise „${id}“ nicht gefunden. Verfügbare Reisen mit list_trips abfragen.`);
+  return b;
+}
+
+function uniqueId(base: string, taken: { id: string }[]): string {
+  const ids = new Set(taken.map((x) => x.id));
+  let id = base, i = 2;
+  while (ids.has(id)) id = `${base}-${i++}`;
+  return id;
+}
+
+const now = () => new Date().toISOString();
+const stageId = (day: number) => `tag-${String(day).padStart(2, "0")}`;
+
+function checkCategories(b: TripBundle, cats: string[]) {
+  const known = new Set(b.trip.poiCategories.map((c) => c.key));
+  const bad = cats.filter((c) => !known.has(c));
+  if (bad.length) throw new Error(`Unbekannte Kategorie: ${bad.join(", ")}. Erlaubt: ${[...known].join(", ")} (neue mit update_trip anlegen).`);
+}
+function checkStayType(b: TripBundle, t: string) {
+  const known = b.trip.stayTypes.map((c) => c.key);
+  if (!known.includes(t)) throw new Error(`Unbekannter Platztyp „${t}“. Erlaubt: ${known.join(", ")}.`);
+}
+
+async function patchItem(ctx: Ctx, tid: string, kind: ItemKind, id: string, patch: Record<string, unknown>, unsetFields: string[] = []) {
+  const b = await bundle(ctx, tid);
+  const cur = (b[kind] as { id: string }[]).find((x) => x.id === id);
+  if (!cur) throw new Error(`${kind}/${id} nicht gefunden.`);
+  const p: Record<string, unknown> = { ...patch };
+  for (const f of unsetFields) p[f] = null;
+  if (kind === "pois" && Array.isArray(p.categories)) checkCategories(b, p.categories as string[]);
+  if (kind === "stays" && typeof p.type === "string") checkStayType(b, p.type);
+  const next = applyPatch(kind, cur as any, p, ctx.actor);
+  await ctx.store.putItem(tid, kind, next as any);
+  return next;
+}
+
+/** Kurzform für Listen, damit die KI nicht mit allen Feldern überflutet wird. */
+const poiShort = (p: Poi) => ({ id: p.id, name: p.name, priority: p.priority, categories: p.categories, day: p.day, routeRelation: p.routeRelation, dogs: p.dogs, lat: p.lat, lon: p.lon });
+const stayShort = (s: Stay) => ({
+  id: s.id, name: s.name, type: s.type, region: s.region, dogs: s.dogs, status: s.status,
+  amenities: Object.entries(s.amenities).filter(([, v]) => v).map(([k]) => (AMENITY_ICONS as any)[k].label),
+  rating: s.sourceRating, warning: s.sizeWarningShort, membership: s.membership, verified: s.verified, lat: s.lat, lon: s.lon,
+});
+
+export const TOOLS = [
+  def({
+    name: "list_trips", title: "Reisen auflisten", readOnly: true,
+    description: "Listet alle Reisen mit ID, Name und Zeitraum.",
+    input: {},
+    async run(ctx) {
+      return (await ctx.store.listTrips()).map((t) => ({ id: t.id, name: t.name, startDate: t.startDate, endDate: t.endDate }));
+    },
+  }),
+
+  def({
+    name: "get_trip", title: "Reise lesen", readOnly: true,
+    description: "Liest eine Reise. Standard ist eine kompakte Übersicht (Etappen mit Nachtplatz und POI-Namen, Kategorien, Fahrzeug). Mit full=true kommen alle Felder aller Einträge.",
+    input: { tripId, full: z.boolean().default(false) },
+    async run(ctx, { tripId: id, full }) {
+      const b = await bundle(ctx, id);
+      if (full) return b;
+      const poi = new Map(b.pois.map((p) => [p.id, p]));
+      const stay = new Map(b.stays.map((s) => [s.id, s]));
+      return {
+        trip: { id: b.trip.id, name: b.trip.name, startDate: b.trip.startDate, endDate: b.trip.endDate, vehicle: b.trip.vehicle, note: b.trip.note },
+        poiCategories: b.trip.poiCategories.map((c) => c.key),
+        stayTypes: b.trip.stayTypes.map((c) => c.key),
+        counts: { stages: b.stages.length, pois: b.pois.length, stays: b.stays.length },
+        stages: b.stages.map((s) => ({
+          day: s.day, date: s.date, title: s.title, km: s.km, driveTime: s.driveTime, optional: s.optional || undefined,
+          stay: s.stayId ? { id: s.stayId, name: stay.get(s.stayId)?.name } : null,
+          pois: s.poiIds.map((pid) => ({ id: pid, name: poi.get(pid)?.name, priority: poi.get(pid)?.priority })),
+        })),
+      };
+    },
+  }),
+
+  def({
+    name: "find_items", title: "POIs oder Plätze suchen", readOnly: true,
+    description: "Filtert Sehenswürdigkeiten (kind=pois) oder Übernachtungsplätze (kind=stays) einer Reise. Alle Filter sind optional und werden kombiniert. Liefert Kurzform; Details mit get_item.",
+    input: {
+      tripId,
+      kind: z.enum(["pois", "stays"]),
+      text: z.string().optional().describe("Teil des Namens, der Region oder der Notiz"),
+      priority: z.array(Priority).optional().describe("nur pois"),
+      category: z.array(z.string()).optional().describe("nur pois: Kategorie-Schlüssel"),
+      stayType: z.array(z.string()).optional().describe("nur stays"),
+      day: z.number().int().optional().describe("pois: Tag der Etappe; stays: Nachtplatz dieses Tages"),
+      dogs: z.array(DogPolicy).optional(),
+      amenities: z.array(z.enum(["power", "water", "disposal", "wc", "shower"])).optional().describe("nur stays: alle müssen vorhanden sein"),
+      minRating: z.number().optional().describe("nur stays: Mindestbewertung der Quelle"),
+      noSizeWarning: z.boolean().optional().describe("nur stays: nur Plätze ohne Größen-/Zufahrtswarnung"),
+      near: z.object({ lat: z.number(), lon: z.number(), radiusKm: z.number().positive() }).optional(),
+      limit: z.number().int().positive().max(500).default(50),
+    },
+    async run(ctx, a) {
+      const b = await bundle(ctx, a.tripId);
+      const t = a.text?.toLowerCase();
+      const nearOk = (lat: number, lon: number) => !a.near || distanceKm(a.near.lat, a.near.lon, lat, lon) <= a.near.radiusKm;
+      const withDist = <T extends { lat: number; lon: number }>(x: T) =>
+        a.near ? { ...x, distanceKm: Math.round(distanceKm(a.near.lat, a.near.lon, x.lat, x.lon) * 10) / 10 } : x;
+      if (a.kind === "pois") {
+        const r = b.pois.filter((p) =>
+          (!t || [p.name, p.region, p.note].some((v) => v?.toLowerCase().includes(t))) &&
+          (!a.priority || a.priority.includes(p.priority)) &&
+          (!a.category || p.categories.some((c) => a.category!.includes(c))) &&
+          (a.day === undefined || p.day === a.day || b.stages.find((s) => s.day === a.day)?.poiIds.includes(p.id)) &&
+          (!a.dogs || a.dogs.includes(p.dogs)) && nearOk(p.lat, p.lon));
+        return { total: r.length, items: r.slice(0, a.limit).map(poiShort).map(withDist) };
+      }
+      const nightStay = a.day !== undefined ? b.stages.find((s) => s.day === a.day)?.stayId : undefined;
+      const r = b.stays.filter((s) =>
+        (!t || [s.name, s.region, s.note].some((v) => v?.toLowerCase().includes(t))) &&
+        (!a.stayType || a.stayType.includes(s.type)) &&
+        (a.day === undefined || s.id === nightStay) &&
+        (!a.dogs || a.dogs.includes(s.dogs)) &&
+        (!a.amenities || a.amenities.every((k) => s.amenities[k] === true)) &&
+        (a.minRating === undefined || (s.sourceRating ?? 0) >= a.minRating) &&
+        (!a.noSizeWarning || !s.sizeWarning) && nearOk(s.lat, s.lon));
+      return { total: r.length, items: r.slice(0, a.limit).map(stayShort).map(withDist) };
+    },
+  }),
+
+  def({
+    name: "get_item", title: "Eintrag lesen", readOnly: true,
+    description: "Liest einen einzelnen Eintrag (Etappe, Platz oder POI) mit allen Feldern.",
+    input: { tripId, kind: z.enum(["stages", "stays", "pois"]), id: z.string() },
+    async run(ctx, { tripId: tid, kind, id }) {
+      const b = await bundle(ctx, tid);
+      const it = (b[kind] as { id: string }[]).find((x) => x.id === id);
+      if (!it) throw new Error(`${kind}/${id} nicht gefunden.`);
+      return it;
+    },
+  }),
+
+  def({
+    name: "add_poi", title: "Sehenswürdigkeit anlegen",
+    description: "Legt eine Sehenswürdigkeit an. Pflicht: name, lat, lon, categories (Schlüssel aus get_trip.poiCategories), priority (Must/Should/Could). Mit day wird sie der Etappe zugeordnet.",
+    input: { tripId, ...PoiFields.shape, id: z.string().optional().describe("optional, sonst aus dem Namen erzeugt") },
+    async run(ctx, { tripId: tid, id, ...fields }) {
+      const b = await bundle(ctx, tid);
+      checkCategories(b, fields.categories);
+      const near = b.pois.find((p) => distanceKm(p.lat, p.lon, fields.lat, fields.lon) < 0.2 && p.name.toLowerCase() === fields.name.toLowerCase());
+      if (near) throw new Error(`Gibt es schon: ${near.id}. Zum Ändern update_poi nutzen.`);
+      const poi = Poi.parse({ ...fields, id: id ?? uniqueId(slugify(fields.name), b.pois), updatedAt: now(), updatedBy: ctx.actor });
+      await ctx.store.putItem(tid, "pois", poi);
+      if (poi.day) await linkToStage(ctx, b, poi.day, { poiId: poi.id });
+      return poi;
+    },
+  }),
+
+  def({
+    name: "update_poi", title: "Sehenswürdigkeit ändern",
+    description: "Ändert Felder einer Sehenswürdigkeit. Nur die angegebenen Felder werden geändert; unset entfernt optionale Felder.",
+    input: { tripId, id: z.string(), patch: PoiFields.partial(), unset },
+    async run(ctx, { tripId: tid, id, patch, unset: u }) {
+      return patchItem(ctx, tid, "pois", id, patch, u);
+    },
+  }),
+
+  def({
+    name: "add_stay", title: "Übernachtungsplatz anlegen",
+    description: "Legt einen Übernachtungsplatz an. Pflicht: name, lat, lon, type (aus get_trip.stayTypes). Für Park4Night: source={kind:'park4night', id, url} und nur die für die Planung nötigen Merkmale übernehmen (Ausstattung, Hund, Saison, Größenhinweis, Bewertung), keine Beschreibungstexte oder Fotos kopieren.",
+    input: { tripId, ...StayFields.shape, id: z.string().optional().describe("optional; für Park4Night-Plätze wird p4n-<id> verwendet") },
+    async run(ctx, { tripId: tid, id, ...fields }) {
+      const b = await bundle(ctx, tid);
+      checkStayType(b, fields.type);
+      const base = id ?? (fields.source?.kind === "park4night" && fields.source.id ? `p4n-${fields.source.id}` : slugify(fields.name));
+      if (b.stays.some((s) => s.id === base) && fields.source?.kind === "park4night") throw new Error(`Gibt es schon: ${base}. Zum Ändern update_stay nutzen.`);
+      const stay = Stay.parse({ ...fields, id: uniqueId(base, b.stays), updatedAt: now(), updatedBy: ctx.actor });
+      await ctx.store.putItem(tid, "stays", stay);
+      return stay;
+    },
+  }),
+
+  def({
+    name: "update_stay", title: "Übernachtungsplatz ändern",
+    description: "Ändert Felder eines Übernachtungsplatzes. amenities wird zusammengeführt (nur genannte Ausstattung ändert sich).",
+    input: { tripId, id: z.string(), patch: StayFields.partial(), unset },
+    async run(ctx, { tripId: tid, id, patch, unset: u }) {
+      return patchItem(ctx, tid, "stays", id, patch, u);
+    },
+  }),
+
+  def({
+    name: "set_stage", title: "Etappe anlegen oder ersetzen",
+    description: "Legt die Etappe für einen Tag an oder überschreibt sie vollständig. Für einzelne Änderungen update_stage nutzen.",
+    input: { tripId, ...StageFields.shape },
+    async run(ctx, { tripId: tid, ...fields }) {
+      const b = await bundle(ctx, tid);
+      const st = Stage.parse({ ...fields, id: stageId(fields.day), updatedAt: now(), updatedBy: ctx.actor });
+      await assertRefs(b, st);
+      await ctx.store.putItem(tid, "stages", st);
+      return st;
+    },
+  }),
+
+  def({
+    name: "update_stage", title: "Etappe ändern",
+    description: "Ändert Felder der Etappe eines Tages, z. B. Titel, km, Nachtplatz (stayId) oder die POI-Liste (poiIds). Zum Hinzufügen einzelner POIs ist plan_on_stage einfacher.",
+    input: { tripId, day: z.number().int().positive(), patch: StageFields.omit({ day: true }).partial(), unset },
+    async run(ctx, { tripId: tid, day, patch, unset: u }) {
+      const b = await bundle(ctx, tid);
+      await assertRefs(b, patch);
+      return patchItem(ctx, tid, "stages", stageId(day), patch, u);
+    },
+  }),
+
+  def({
+    name: "plan_on_stage", title: "POI oder Nachtplatz einer Etappe zuordnen",
+    description: "Ordnet einer Etappe eine Sehenswürdigkeit zu (poiId) und/oder setzt den Nachtplatz (stayId). removePoiId entfernt eine Zuordnung.",
+    input: { tripId, day: z.number().int().positive(), poiId: z.string().optional(), stayId: z.string().optional(), removePoiId: z.string().optional() },
+    async run(ctx, { tripId: tid, day, poiId, stayId, removePoiId }) {
+      const b = await bundle(ctx, tid);
+      return linkToStage(ctx, b, day, { poiId, stayId, removePoiId });
+    },
+  }),
+
+  def({
+    name: "delete_item", title: "Eintrag löschen",
+    description: "Löscht eine Etappe, einen Platz oder einen POI. Verweise aus Etappen werden mit entfernt.",
+    input: { tripId, kind: z.enum(["stages", "stays", "pois"]), id: z.string() },
+    async run(ctx, { tripId: tid, kind, id }) {
+      const b = await bundle(ctx, tid);
+      const ok = await ctx.store.deleteItem(tid, kind, id);
+      if (!ok) throw new Error(`${kind}/${id} nicht gefunden.`);
+      for (const s of b.stages) {
+        if (kind === "pois" && s.poiIds.includes(id)) await patchItem(ctx, tid, "stages", s.id, { poiIds: s.poiIds.filter((x) => x !== id) });
+        if (kind === "stays" && s.stayId === id) await patchItem(ctx, tid, "stages", s.id, {}, ["stayId"]);
+      }
+      return { deleted: `${kind}/${id}` };
+    },
+  }),
+
+  def({
+    name: "create_trip", title: "Reise anlegen",
+    description: "Legt eine neue, leere Reise an. Fahrzeug und Kategorien haben sinnvolle Standardwerte (Wohnmobil 7,5 m / 3 m / 4,4 t mit Hund).",
+    input: {
+      name: z.string(), startDate: z.string(), endDate: z.string(),
+      id: z.string().optional(), vehicle: Vehicle.optional(), note: z.string().optional(),
+    },
+    async run(ctx, a) {
+      const id = a.id ?? slugify(a.name);
+      if (await ctx.store.getTrip(id)) throw new Error(`Reise ${id} gibt es schon.`);
+      const trip = Trip.parse({
+        id, name: a.name, startDate: a.startDate, endDate: a.endDate, note: a.note,
+        vehicle: a.vehicle ?? { lengthM: 7.5, heightM: 3.0, weightT: 4.4, lengthWithRackM: 8.0, dog: true },
+        poiCategories: DEFAULT_POI_CATEGORIES, stayTypes: DEFAULT_STAY_TYPES,
+        updatedAt: now(), updatedBy: ctx.actor,
+      });
+      await ctx.store.putTrip(trip);
+      return trip;
+    },
+  }),
+
+  def({
+    name: "update_trip", title: "Reise ändern",
+    description: "Ändert Reisedaten: Name, Zeitraum, Fahrzeug, Mitglieder, Standardkarte, Notiz oder die Kategorienlisten (poiCategories, stayTypes; jeweils vollständige Liste angeben).",
+    input: { tripId, patch: Trip.omit(META).partial() },
+    async run(ctx, { tripId: tid, patch }) {
+      const b = await bundle(ctx, tid);
+      const trip = Trip.parse({ ...b.trip, ...patch, updatedAt: now(), updatedBy: ctx.actor });
+      await ctx.store.putTrip(trip);
+      return trip;
+    },
+  }),
+
+  def({
+    name: "export_kml", title: "KML exportieren", readOnly: true,
+    description: "Erzeugt eine KML-Datei (Text) der Reise mit Etappen, POIs und Plätzen für Google My Maps oder Google Earth.",
+    input: { tripId },
+    async run(ctx, { tripId: tid }) {
+      return toKml(await bundle(ctx, tid));
+    },
+  }),
+];
+
+async function assertRefs(b: TripBundle, s: { stayId?: string | null; poiIds?: string[] | null }) {
+  if (s.stayId && !b.stays.some((x) => x.id === s.stayId)) throw new Error(`Platz ${s.stayId} nicht gefunden.`);
+  const missing = (s.poiIds ?? []).filter((id) => !b.pois.some((p) => p.id === id));
+  if (missing.length) throw new Error(`POIs nicht gefunden: ${missing.join(", ")}`);
+}
+
+async function linkToStage(ctx: Ctx, b: TripBundle, day: number, o: { poiId?: string; stayId?: string; removePoiId?: string }) {
+  const st = b.stages.find((s) => s.day === day);
+  if (!st) throw new Error(`Etappe für Tag ${day} gibt es nicht. Mit set_stage anlegen.`);
+  if (o.stayId && !b.stays.some((x) => x.id === o.stayId)) throw new Error(`Platz ${o.stayId} nicht gefunden.`);
+  if (o.poiId && !b.pois.some((x) => x.id === o.poiId) && !(await ctx.store.getTrip(b.trip.id))?.pois.some((x) => x.id === o.poiId)) {
+    throw new Error(`POI ${o.poiId} nicht gefunden.`);
+  }
+  let poiIds = st.poiIds;
+  if (o.poiId && !poiIds.includes(o.poiId)) poiIds = [...poiIds, o.poiId];
+  if (o.removePoiId) poiIds = poiIds.filter((x) => x !== o.removePoiId);
+  return patchItem(ctx, b.trip.id, "stages", st.id, { poiIds, ...(o.stayId ? { stayId: o.stayId } : {}) });
+}

@@ -1,0 +1,36 @@
+#!/usr/bin/env node
+/**
+ * MCP-Server des Reiseplaners (stdio). Einbinden in Claude Code oder Gemini CLI, siehe README.
+ * Konfiguration über Umgebungsvariablen (shared/src/config.ts):
+ *   TRIPPA_SERVICE_ACCOUNT  Pfad zur Firebase-Dienstkonto-Datei (dann Firestore)
+ *   TRIPPA_DATA_DIR         Ordner für JSON-Dateien (wenn kein Dienstkonto)
+ *   TRIPPA_USER             Name für „geändert von“ (Standard: ki-agent)
+ */
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { actorFromEnv, storeFromEnv } from "@trippa/shared";
+import { TOOLS, type Ctx } from "./tools.js";
+
+const ctx: Ctx = { store: storeFromEnv(), actor: actorFromEnv() };
+const server = new McpServer(
+  { name: "trippa", version: "0.1.0" },
+  { instructions: "Werkzeuge zum Planen von Wohnmobilreisen: Etappen, Übernachtungsplätze und Sehenswürdigkeiten (Must/Should/Could). Zuerst list_trips und get_trip aufrufen, um IDs, Kategorien und Platztypen zu kennen." },
+);
+
+for (const t of TOOLS) {
+  server.registerTool(
+    t.name,
+    { title: t.title, description: t.description, inputSchema: t.input, annotations: { readOnlyHint: !!t.readOnly } },
+    async (args: any) => {
+      try {
+        const out = await t.run(ctx, args);
+        return { content: [{ type: "text" as const, text: typeof out === "string" ? out : JSON.stringify(out, null, 2) }] };
+      } catch (e: any) {
+        const msg = e?.issues ? `Ungültige Eingabe: ${JSON.stringify(e.issues)}` : String(e?.message ?? e);
+        return { isError: true, content: [{ type: "text" as const, text: msg }] };
+      }
+    },
+  );
+}
+
+await server.connect(new StdioServerTransport());

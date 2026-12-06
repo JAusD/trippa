@@ -1,0 +1,13 @@
+{
+  "name": "@trippa/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "trippa-mcp": "dist/main.js" },
+  "scripts": { "build": "tsc -p ." },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.0",
+    "@trippa/shared": "0.1.0",
+    "zod": "^4.1.0"
+  }
+}

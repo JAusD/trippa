@@ -1,0 +1,84 @@
+# Trippa
+
+Werbefreier Reiseplaner für Wohnmobilreisen: Karte, Etappen, Übernachtungsplätze und Sehenswürdigkeiten (Must, Should, Could), gemeinsam nutzbar und per KI (Claude Code, Gemini CLI) pflegbar.
+
+Stand: **Phase 2, Fundament**. Datenmodell, Firestore-Anbindung, MCP-Server und Import der Schottland-2027-Reise sind fertig. Die Desktop-App mit Karte folgt in Phase 3.
+
+## Aufbau
+
+| Ordner | Inhalt |
+| --- | --- |
+| `shared/` | Datenmodell (Zod), Kategorien mit Farben und Icons, Speicherschicht (Firestore und JSON-Dateien), KML-Export |
+| `mcp/` | MCP-Server mit Werkzeugen für KI-Agenten |
+| `tools/` | Import der Schottland-2027-Routenkarte, Sicherung |
+| `app/` | Desktop-App (Tauri 2, React, MapLibre), ab Phase 3 |
+| `docs/` | Anleitungen |
+
+Daten in Firestore: `trips/{id}` mit den Unterlisten `stages`, `stays`, `pois`. Jeder Eintrag ist ein eigenes Dokument, damit zwei Personen gleichzeitig arbeiten können.
+
+## Loslegen
+
+Voraussetzung: Node.js 22 oder neuer.
+
+```bash
+npm install
+npm run build
+npm test
+```
+
+Ohne Firebase speichert alles als JSON in `./data` (gut zum Ausprobieren). Für die zentrale Datenbank: [Firebase einrichten](docs/firebase-einrichtung.md).
+
+## MCP-Server einbinden
+
+Umgebungsvariablen:
+
+| Variable | Bedeutung |
+| --- | --- |
+| `TRIPPA_SERVICE_ACCOUNT` | Pfad zur Firebase-Dienstkonto-Datei; wenn gesetzt, wird Firestore genutzt |
+| `TRIPPA_DATA_DIR` | Ordner für JSON-Dateien, wenn kein Dienstkonto gesetzt ist (Standard `data`) |
+| `TRIPPA_USER` | Name, der bei Änderungen als „geändert von“ gespeichert wird |
+
+**Claude Code**
+
+```bash
+claude mcp add trippa --scope user \
+  -e TRIPPA_SERVICE_ACCOUNT=$HOME/.config/trippa/service-account.json \
+  -e TRIPPA_USER=claude-joachim \
+  -- node /pfad/zu/trippa/mcp/dist/main.js
+```
+
+**Gemini CLI** (`~/.gemini/settings.json`)
+
+```json
+{
+  "mcpServers": {
+    "trippa": {
+      "command": "node",
+      "args": ["/pfad/zu/trippa/mcp/dist/main.js"],
+      "env": {
+        "TRIPPA_SERVICE_ACCOUNT": "/Users/…/.config/trippa/service-account.json",
+        "TRIPPA_USER": "gemini-joachim"
+      }
+    }
+  }
+}
+```
+
+Zusammen mit dem [park4night-MCP](https://github.com/JAusD/park4night-mcp) kann die KI Plätze suchen und mit `add_stay` übernehmen.
+
+### Werkzeuge
+
+| Werkzeug | Zweck |
+| --- | --- |
+| `list_trips`, `get_trip`, `get_item` | Reisen und Einträge lesen (`get_trip` kompakt oder mit `full`) |
+| `find_items` | POIs oder Plätze filtern: Priorität, Kategorie, Tag, Hund, Ausstattung, Bewertung, Umkreis |
+| `add_poi`, `update_poi` | Sehenswürdigkeiten anlegen und ändern |
+| `add_stay`, `update_stay` | Übernachtungsplätze anlegen und ändern |
+| `set_stage`, `update_stage`, `plan_on_stage` | Etappen pflegen, POIs und Nachtplatz zuordnen |
+| `delete_item` | Eintrag löschen, Verweise werden mit entfernt |
+| `create_trip`, `update_trip` | Reise anlegen, Fahrzeug, Mitglieder, Kategorien ändern |
+| `export_kml` | KML für Google My Maps |
+
+## Park4Night-Daten
+
+Park4Night hat keine offizielle API, und die Nutzungsbedingungen erlauben kein Kopieren der Datenbank. Trippa speichert pro Platz die ID, den Link und nur die für eure Planung nötigen Merkmale, abgerufen einzeln und bei Bedarf. Kein Massenimport, keine Beschreibungen oder Fotos.

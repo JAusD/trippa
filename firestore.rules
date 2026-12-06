@@ -1,0 +1,22 @@
+rules_version = '2';
+// Zugriff nur für angemeldete Mitglieder einer Reise (E-Mail steht in trips/{id}.members).
+// Der MCP-Server nutzt ein Dienstkonto und ist von diesen Regeln nicht betroffen.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function isMember(tripId) {
+      return signedIn() &&
+        request.auth.token.email in get(/databases/$(database)/documents/trips/$(tripId)).data.members;
+    }
+
+    match /trips/{tripId} {
+      allow read, update, delete: if isMember(tripId);
+      // Neue Reise: der Anlegende muss selbst Mitglied sein.
+      allow create: if signedIn() && request.auth.token.email in request.resource.data.members;
+
+      match /{kind}/{itemId} {
+        allow read, write: if kind in ['stages', 'stays', 'pois'] && isMember(tripId);
+      }
+    }
+  }
+}
