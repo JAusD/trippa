@@ -5,6 +5,8 @@ import { login, logout, watchUser } from "./firebase";
 import { MapView } from "./MapView";
 import { DetailCard, Sidebar, type Props as SideProps } from "./Sidebar";
 import { FilterOverlay } from "./Filters";
+import { RouteOverlay } from "./RouteOverlay";
+import { useRoutes } from "./routes";
 import { PROVIDERS, defaultProvider } from "./providers";
 import type { Change } from "@trippa/shared/browser";
 import { addStage, deleteChanges, draftToChanges, poiDraft, stageDraft, stayDraft, type Draft } from "./Editor";
@@ -58,6 +60,9 @@ export function App() {
     if (!saved("map")) setProviderId(defaultProvider(bundle.trip.defaultMap));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bundle?.trip.id]);
+
+  // Routen: Varianten je Anbieter und Gewicht
+  const routes = useRoutes(bundle, canEdit ? commit : undefined, by);
 
   const pois = useMemo(() => (bundle && poiFilter ? bundle.pois.filter((p) => poiVisible(bundle, poiFilter, p)) : []), [bundle, poiFilter]);
   const stays = useMemo(() => (bundle && stayFilter ? bundle.stays.filter((s) => stayVisible(stayFilter, s)) : []), [bundle, stayFilter]);
@@ -242,9 +247,11 @@ export function App() {
               <DetailCard {...sideProps} />
             </div>
           )}
+          <RouteOverlay bundle={bundle} routes={routes} selectedDay={selection?.kind === "stage" ? selection.day : null} canSave={canEdit} />
           <MapView bundle={bundle} pois={pois} stays={stays} tab={tab} selection={selection}
             providerId={providerId} onSelect={select} onProviderError={onProviderError}
-            picking={picking} onMapClick={onMapClick} draftPos={draftPos} />
+            picking={picking} onMapClick={onMapClick} draftPos={draftPos}
+            routeLines={routes.lines} sketchDays={routes.sketchDays} />
           </div>
         </main>
       )}

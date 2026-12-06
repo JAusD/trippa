@@ -1,8 +1,8 @@
 import { z } from "zod";
 import {
   AMENITY_ICONS, DEFAULT_POI_CATEGORIES, DEFAULT_STAY_TYPES, DogPolicy, Poi, Priority, Stage, Stay, Trip, Vehicle,
-  applyPatch, distanceKm, slugify, toKml,
-  type ItemKind, type Store, type TripBundle,
+  PROVIDER_INFO, ROUTE_PROVIDERS, applyPatch, computeRoute, distanceKm, isStale, routePoints, routeWeights, slugify, storeRoute, toKml,
+  type ItemKind, type RouteKeys, type RouteProviderId, type Store, type TripBundle,
 } from "@trippa/shared";
 
 /** Ein MCP-Werkzeug: Name, Beschreibung für die KI, Eingabeschema und Ausführung gegen die Speicherschicht. */
@@ -14,12 +14,19 @@ export interface ToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
   readOnly?: boolean;
   run(ctx: Ctx, args: z.infer<z.ZodObject<S>>): Promise<unknown>;
 }
-export interface Ctx { store: Store; actor: string }
+export interface Ctx {
+  store: Store;
+  actor: string;
+  /** Schlüssel der Routing-Dienste (TRIPPA_STADIA_KEY, TRIPPA_HERE_KEY). */
+  routeKeys?: RouteKeys;
+  /** Für Tests ersetzbar. */
+  fetch?: Parameters<typeof computeRoute>[0]["fetch"];
+}
 
 const META = { id: true, updatedAt: true, updatedBy: true } as const;
 const PoiFields = Poi.omit(META);
 const StayFields = Stay.omit(META);
-const StageFields = Stage.omit(META);
+const StageFields = Stage.omit({ ...META, routes: true }); // Routen nur über compute_route
 const tripId = z.string().describe("ID der Reise, z. B. schottland-2027 (siehe list_trips)");
 const unset = z.array(z.string()).optional().describe("Optionale Felder, die entfernt werden sollen");
 
@@ -88,7 +95,7 @@ export const TOOLS = [
     input: { tripId, full: z.boolean().default(false) },
     async run(ctx, { tripId: id, full }) {
       const b = await bundle(ctx, id);
-      if (full) return b;
+      if (full) return { ...b, stages: b.stages.map((s) => ({ ...s, routes: s.routes.map((r) => ({ ...r, polyline: `(${r.polyline.length} Zeichen)` })) })) };
       const poi = new Map(b.pois.map((p) => [p.id, p]));
       const stay = new Map(b.stays.map((s) => [s.id, s]));
       return {
@@ -100,6 +107,7 @@ export const TOOLS = [
           day: s.day, date: s.date, title: s.title, km: s.km, driveTime: s.driveTime, optional: s.optional || undefined,
           stay: s.stayId ? { id: s.stayId, name: stay.get(s.stayId)?.name } : null,
           pois: s.poiIds.map((pid) => ({ id: pid, name: poi.get(pid)?.name, priority: poi.get(pid)?.priority })),
+          routes: s.routes.length ? s.routes.map((r) => ({ provider: r.provider, weightT: r.weightT, km: r.km, minutes: r.minutes, stale: isStale(b, s, r) || undefined })) : undefined,
         })),
       };
     },
@@ -243,6 +251,45 @@ export const TOOLS = [
     async run(ctx, { tripId: tid, day, poiId, stayId, removePoiId }) {
       const b = await bundle(ctx, tid);
       return linkToStage(ctx, b, day, { poiId, stayId, removePoiId });
+    },
+  }),
+
+  def({
+    name: "compute_route", title: "Wohnmobil-Route berechnen",
+    description: "Berechnet die echte Straßenroute einer Etappe mit den Fahrzeugmaßen (Höhe, Länge, Gewicht): vom Nachtplatz des Vortags über die eingeplanten POIs (in Reihenfolge) zum Nachtplatz. " +
+      "Anbieter: stadia (OpenStreetMap, Valhalla-Lkw-Profil) und here (kommerzielle Lkw-Daten). Gerechnet wird je Anbieter mit dem zulässigen Gesamtgewicht und mit dem Leichtgewicht (Standard 3,5 t). " +
+      "Stadia-Routen werden an der Etappe gespeichert (save=true; mit Gesamtgewicht auch km und Fahrzeit), HERE-Routen nur zurückgegeben, weil HERE kein dauerhaftes Speichern erlaubt.",
+    input: {
+      tripId, day: z.number().int().positive(),
+      providers: z.array(z.enum(ROUTE_PROVIDERS)).optional().describe("Standard: alle Anbieter mit hinterlegtem Schlüssel (stadia geht auch ohne)"),
+      weightsT: z.array(z.number().positive()).optional().describe("Standard: zulässiges Gesamtgewicht und Leichtgewicht des Fahrzeugs"),
+      save: z.boolean().default(true),
+    },
+    async run(ctx, { tripId: tid, day, providers, weightsT, save }) {
+      let b = await bundle(ctx, tid);
+      const st = b.stages.find((s) => s.day === day);
+      if (!st) throw new Error(`Etappe für Tag ${day} gibt es nicht.`);
+      const keys = ctx.routeKeys ?? {};
+      const prov: RouteProviderId[] = providers ?? ROUTE_PROVIDERS.filter((p) => p === "stadia" || keys[p]);
+      const points = routePoints(b, st);
+      const out = [];
+      for (const provider of prov) {
+        for (const weightT of weightsT ?? routeWeights(b.trip.vehicle)) {
+          try {
+            const r = await computeRoute({ provider, points, vehicle: b.trip.vehicle, weightT, keys, fetch: ctx.fetch });
+            let saved = false;
+            if (save !== false && PROVIDER_INFO[provider].storable) {
+              const ch = storeRoute(b, day, r, ctx.actor);
+              if (ch.op === "put") { await ctx.store.putItem(tid, "stages", ch.item as Stage); b = { ...b, stages: b.stages.map((s) => (s.id === ch.item.id ? (ch.item as Stage) : s)) }; }
+              saved = true;
+            }
+            out.push({ provider, weightT, km: r.km, minutes: r.minutes, warnings: r.warnings, saved });
+          } catch (e) {
+            out.push({ provider, weightT, error: e instanceof Error ? e.message : String(e) });
+          }
+        }
+      }
+      return { day, points: points.map((p) => p.label), routes: out };
     },
   }),
 

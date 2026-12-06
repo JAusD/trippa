@@ -24,7 +24,30 @@ export const Vehicle = z.object({
   heightM: z.number().positive(),
   weightT: z.number().positive(),
   lengthWithRackM: z.number().positive().optional(),
+  /** Breite für das Routing; ohne Angabe nimmt der Routing-Dienst seinen Standard (Lkw meist 2,6 m). */
+  widthM: z.number().positive().optional(),
+  /** Gewicht bei wenig Beladung, für eine zweite Routenvariante (Standard im Routing: 3,5 t). */
+  lightWeightT: z.number().positive().optional(),
   dog: z.boolean(),
+});
+
+/**
+ * Berechnete Route einer Etappe. Gespeichert werden nur Routen von Stadia Maps (OpenStreetMap-Daten).
+ * HERE-Routen dürfen laut HERE-Bedingungen höchstens 30 Tage zwischengespeichert werden;
+ * die App hält sie deshalb nur im Browser (siehe shared/src/routing.ts).
+ */
+export const StageRoute = z.object({
+  provider: z.enum(["stadia"]),
+  /** Gewicht, mit dem gerechnet wurde (t). */
+  weightT: z.number().positive(),
+  /** Linie als Google-Polyline (Genauigkeit 5). */
+  polyline: z.string(),
+  km: z.number().nonnegative(),
+  minutes: z.number().nonnegative(),
+  /** Fingerabdruck aus Routenpunkten und Fahrzeug; weicht er ab, ist die Route veraltet. */
+  fingerprint: z.string(),
+  computedAt: z.string(),
+  warnings: z.array(z.string()).default([]),
 });
 
 /** Felder, die jeder gespeicherte Eintrag trägt (für Zusammenführen und Anzeige „wer hat was geändert“). */
@@ -57,6 +80,8 @@ export const Stage = Meta.extend({
   poiIds: z.array(z.string()).default([]),
   optional: z.boolean().default(false),
   note: z.string().optional(),
+  /** Berechnete Routen, je Anbieter und Gewicht höchstens eine. */
+  routes: z.array(StageRoute).default([]),
 });
 
 export const Amenities = z.object({
@@ -118,6 +143,7 @@ export type Link = z.infer<typeof Link>;
 export type Vehicle = z.infer<typeof Vehicle>;
 export type Trip = z.infer<typeof Trip>;
 export type Stage = z.infer<typeof Stage>;
+export type StageRoute = z.infer<typeof StageRoute>;
 export type Stay = z.infer<typeof Stay>;
 export type Poi = z.infer<typeof Poi>;
 

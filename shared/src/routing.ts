@@ -1,0 +1,274 @@
+import type { Stage, StageRoute, TripBundle, Vehicle } from "./schema.js";
+
+/**
+ * Routing für Wohnmobile: echte Straßenrouten unter Beachtung von Höhe, Länge, Breite und Gewicht.
+ * Läuft im Browser (App) und in Node (MCP-Server); `fetch` kann für Tests ersetzt werden.
+ *
+ * Anbieter:
+ * - Stadia Maps: gehostetes Valhalla mit Lkw-Profil auf OpenStreetMap-Daten. Ergebnisse dürfen gespeichert werden.
+ * - HERE Routing v8: kommerzielle Lkw-Daten. Laut HERE-Bedingungen (Abschnitt 8) nur bis zu 30 Tage
+ *   zwischenspeichern, deshalb nie in Firestore oder data/ ablegen.
+ */
+
+export const ROUTE_PROVIDERS = ["stadia", "here"] as const;
+export type RouteProviderId = (typeof ROUTE_PROVIDERS)[number];
+
+export const PROVIDER_INFO: Record<RouteProviderId, { label: string; storable: boolean }> = {
+  stadia: { label: "Stadia (OSM)", storable: true },
+  here: { label: "HERE", storable: false },
+};
+
+/** Höchstens so lange darf ein HERE-Ergebnis zwischengespeichert werden. */
+export const HERE_CACHE_DAYS = 30;
+
+/** Bis zu diesem Gewicht gilt ein Wohnmobil als leicht (Führerschein B, keine Lkw-Verbote). */
+export const LIGHT_LIMIT_T = 3.5;
+
+/**
+ * Strafzeit (Sekunden) für Straßen mit „hgv=no“. Das Schild meint in GB und DE meist Fahrzeuge über 7,5 t
+ * bzw. Lkw über 3,5 t; ein Verbot für das Wohnmobil ergibt sich daraus nicht sicher. Deshalb nur meiden,
+ * nicht sperren. Echte Grenzen (maxheight, maxweight, maxlength) bleiben hart.
+ */
+export const hgvNoPenalty = (weightT: number) => (weightT <= LIGHT_LIMIT_T ? 0 : 1800);
+
+export interface RoutePoint { lat: number; lon: number; label: string }
+
+export interface RouteVariant { provider: RouteProviderId; weightT: number }
+
+export interface RouteResult extends RouteVariant {
+  /** Linie als [lat, lon]. */
+  coords: [number, number][];
+  km: number;
+  minutes: number;
+  warnings: string[];
+  fingerprint: string;
+  computedAt: string;
+}
+
+export interface RouteKeys { stadia?: string; here?: string }
+
+type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) =>
+  Promise<{ ok: boolean; status: number; json(): Promise<any>; text(): Promise<string> }>;
+
+export const variantKey = (v: RouteVariant) => `${v.provider}-${v.weightT}`;
+
+/** Gewichte, mit denen gerechnet wird: zulässiges Gesamtgewicht und das Gewicht bei wenig Beladung. */
+export function routeWeights(v: Vehicle): number[] {
+  return [...new Set([v.weightT, v.lightWeightT ?? LIGHT_LIMIT_T])].sort((a, b) => b - a);
+}
+
+export function routeVariants(v: Vehicle, providers: readonly RouteProviderId[] = ROUTE_PROVIDERS): RouteVariant[] {
+  return providers.flatMap((provider) => routeWeights(v).map((weightT) => ({ provider, weightT })));
+}
+
+/**
+ * Punkte einer Etappe: Start ist der Nachtplatz des Vortags (sonst der erste Wegpunkt), dann die
+ * eingeplanten Sehenswürdigkeiten in ihrer Reihenfolge, Ziel ist der eigene Nachtplatz (sonst der letzte Wegpunkt).
+ * Die gezeichneten Wegpunkte selbst sind nur grobe Skizzen und werden nicht angefahren.
+ */
+export function routePoints(b: TripBundle, st: Stage): RoutePoint[] {
+  const stay = (id?: string) => b.stays.find((s) => s.id === id);
+  const prev = [...b.stages].filter((s) => s.day < st.day).sort((a, c) => c.day - a.day)[0];
+  const out: RoutePoint[] = [];
+  const startStay = stay(prev?.stayId);
+  const first = st.waypoints[0], last = st.waypoints.at(-1);
+  if (startStay) out.push({ lat: startStay.lat, lon: startStay.lon, label: startStay.name });
+  else if (first) out.push({ lat: first[0], lon: first[1], label: "Start" });
+  for (const id of st.poiIds) {
+    const p = b.pois.find((x) => x.id === id);
+    if (p) out.push({ lat: p.lat, lon: p.lon, label: p.name });
+  }
+  const end = stay(st.stayId);
+  if (end) out.push({ lat: end.lat, lon: end.lon, label: end.name });
+  else if (last && st.waypoints.length > 1) out.push({ lat: last[0], lon: last[1], label: "Ziel" });
+  // gleiche Punkte direkt hintereinander zusammenfassen
+  return out.filter((p, i) => i === 0 || Math.abs(p.lat - out[i - 1]!.lat) > 1e-5 || Math.abs(p.lon - out[i - 1]!.lon) > 1e-5);
+}
+
+/** Fingerabdruck aus Punkten, Fahrzeugmaßen und Gewicht (FNV-1a, hex). */
+export function routeFingerprint(points: RoutePoint[], v: Vehicle, weightT: number): string {
+  const dims = vehicleDims(v);
+  const s = JSON.stringify([points.map((p) => [p.lat.toFixed(5), p.lon.toFixed(5)]), dims.heightM, dims.lengthM, dims.widthM ?? 0, weightT]);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, "0");
+}
+
+/** Maße für das Routing; mit Fahrradträger zählt die längere Länge. */
+export function vehicleDims(v: Vehicle) {
+  return { heightM: v.heightM, lengthM: Math.max(v.lengthM, v.lengthWithRackM ?? 0), widthM: v.widthM };
+}
+
+/** Ist eine gespeicherte oder zwischengespeicherte Route noch aktuell? */
+export function isStale(b: TripBundle, st: Stage, r: { fingerprint: string; weightT: number }): boolean {
+  return routeFingerprint(routePoints(b, st), b.trip.vehicle, r.weightT) !== r.fingerprint;
+}
+
+/** Berechnet eine Route. Wirft mit einer deutschen Fehlermeldung, wenn der Anbieter keine Route liefert. */
+export async function computeRoute(o: {
+  provider: RouteProviderId; points: RoutePoint[]; vehicle: Vehicle; weightT: number; keys: RouteKeys; fetch?: Fetch; now?: () => Date;
+}): Promise<RouteResult> {
+  if (o.points.length < 2) throw new Error("Für eine Route braucht die Etappe mindestens Start und Ziel (Nachtplätze oder Wegpunkte).");
+  const f: Fetch = o.fetch ?? ((u, i) => fetch(u, i));
+  const r = o.provider === "stadia" ? await stadia(o.points, o.vehicle, o.weightT, o.keys.stadia, f) : await here(o.points, o.vehicle, o.weightT, o.keys.here, f);
+  return {
+    provider: o.provider, weightT: o.weightT, ...r,
+    km: Math.round(r.km * 10) / 10, minutes: Math.round(r.minutes),
+    fingerprint: routeFingerprint(o.points, o.vehicle, o.weightT),
+    computedAt: (o.now?.() ?? new Date()).toISOString(),
+  };
+}
+
+type Raw = { coords: [number, number][]; km: number; minutes: number; warnings: string[] };
+
+async function stadia(points: RoutePoint[], v: Vehicle, weightT: number, key: string | undefined, f: Fetch): Promise<Raw> {
+  const d = vehicleDims(v);
+  const body = {
+    locations: points.map((p) => ({ lat: p.lat, lon: p.lon, type: "break" })),
+    costing: "truck",
+    costing_options: {
+      truck: {
+        height: d.heightM, length: d.lengthM, weight: weightT, ...(d.widthM ? { width: d.widthM } : {}),
+        hgv_no_access_penalty: hgvNoPenalty(weightT),
+      },
+    },
+    units: "kilometers",
+    directions_type: "none",
+    language: "de-DE",
+  };
+  const url = `https://api.stadiamaps.com/route/v1${key ? `?api_key=${encodeURIComponent(key)}` : ""}`;
+  const res = await f(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(`Stadia Maps: ${res.status} ${await errText(res)}`);
+  const j = await res.json();
+  const trip = j.trip;
+  if (!trip?.legs?.length) throw new Error(`Stadia Maps: keine Route gefunden${j.error ? ` (${j.error})` : ""}.`);
+  const coords: [number, number][] = [];
+  for (const leg of trip.legs) {
+    const c = decodePolyline(leg.shape, 6);
+    coords.push(...(coords.length ? c.slice(1) : c));
+  }
+  const warnings = (trip.warnings ?? j.warnings ?? []).map((w: { text?: string; description?: string }) => w.text ?? w.description ?? String(w));
+  return { coords, km: trip.summary.length, minutes: trip.summary.time / 60, warnings };
+}
+
+async function here(points: RoutePoint[], v: Vehicle, weightT: number, key: string | undefined, f: Fetch): Promise<Raw> {
+  if (!key) throw new Error("HERE: kein API-Schlüssel hinterlegt (App: VITE_HERE_KEY, MCP: TRIPPA_HERE_KEY).");
+  const d = vehicleDims(v);
+  const ll = (p: RoutePoint) => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
+  const q = new URLSearchParams();
+  // Bis 3,5 t rechtlich wie ein Pkw: Auto-Profil, aber mit Maßen (Höhen- und Gewichtsgrenzen gelten weiter).
+  q.set("transportMode", weightT <= LIGHT_LIMIT_T ? "car" : "truck");
+  q.set("origin", ll(points[0]!));
+  q.set("destination", ll(points.at(-1)!));
+  for (const p of points.slice(1, -1)) q.append("via", ll(p));
+  q.set("return", "polyline,summary");
+  q.set("lang", "de-DE");
+  q.set("vehicle[height]", String(Math.round(d.heightM * 100)));
+  q.set("vehicle[length]", String(Math.round(d.lengthM * 100)));
+  if (d.widthM) q.set("vehicle[width]", String(Math.round(d.widthM * 100)));
+  q.set("vehicle[grossWeight]", String(Math.round(weightT * 1000)));
+  q.set("apiKey", key);
+  const res = await f(`https://router.hereapi.com/v8/routes?${q.toString()}`);
+  if (!res.ok) throw new Error(`HERE: ${res.status} ${await errText(res)}`);
+  const j = await res.json();
+  const route = j.routes?.[0];
+  if (!route) {
+    const why = (j.notices ?? []).map((n: { title?: string }) => n.title).filter(Boolean).join("; ");
+    throw new Error(`HERE: keine Route gefunden${why ? ` (${why})` : ""}.`);
+  }
+  const coords: [number, number][] = [];
+  let m = 0, s = 0;
+  const warnings: string[] = [];
+  for (const sec of route.sections ?? []) {
+    const c = decodeFlexiblePolyline(sec.polyline);
+    coords.push(...(coords.length ? c.slice(1) : c));
+    m += sec.summary?.length ?? 0;
+    s += sec.summary?.duration ?? 0;
+    for (const n of sec.notices ?? []) if (n.title) warnings.push(n.title);
+  }
+  return { coords, km: m / 1000, minutes: s / 60, warnings: [...new Set(warnings)] };
+}
+
+async function errText(res: { text(): Promise<string> }): Promise<string> {
+  const t = await res.text().catch(() => "");
+  try {
+    const j = JSON.parse(t);
+    return j.error ?? j.title ?? j.message ?? t.slice(0, 200);
+  } catch { return t.slice(0, 200); }
+}
+
+/** Ergebnis in die speicherbare Form bringen (nur Stadia). */
+export function toStageRoute(r: RouteResult): StageRoute {
+  if (!PROVIDER_INFO[r.provider].storable) throw new Error(`${PROVIDER_INFO[r.provider].label}-Routen dürfen nicht dauerhaft gespeichert werden.`);
+  return {
+    provider: "stadia", weightT: r.weightT, polyline: encodePolyline(r.coords, 5), km: r.km, minutes: r.minutes,
+    fingerprint: r.fingerprint, computedAt: r.computedAt, warnings: r.warnings,
+  };
+}
+
+export function fromStageRoute(r: StageRoute): RouteResult {
+  return { ...r, coords: decodePolyline(r.polyline, 5) };
+}
+
+/** Fahrzeit als „h:mm“ wie in den importierten Etappen. */
+export const fmtDriveTime = (minutes: number) => `${Math.floor(minutes / 60)}:${String(Math.round(minutes % 60)).padStart(2, "0")}`;
+
+// ---------- Polylines ----------
+
+/** Google-Polyline (auch Valhalla, dort mit Genauigkeit 6) in [lat, lon]. */
+export function decodePolyline(s: string, precision = 5): [number, number][] {
+  const f = 10 ** precision, out: [number, number][] = [];
+  let i = 0, lat = 0, lon = 0;
+  const next = () => {
+    let res = 0, shift = 1, b: number;
+    do { b = s.charCodeAt(i++) - 63; res += (b & 0x1f) * shift; shift *= 32; } while (b >= 0x20);
+    return res % 2 ? -(res + 1) / 2 : res / 2;
+  };
+  while (i < s.length) { lat += next(); lon += next(); out.push([lat / f, lon / f]); }
+  return out;
+}
+
+export function encodePolyline(coords: [number, number][], precision = 5): string {
+  const f = 10 ** precision;
+  let out = "", pLat = 0, pLon = 0;
+  const enc = (v: number) => {
+    let n = v < 0 ? -2 * v - 1 : 2 * v;
+    while (n >= 0x20) { out += String.fromCharCode((0x20 | (n % 32)) + 63); n = Math.floor(n / 32); }
+    out += String.fromCharCode(n + 63);
+  };
+  for (const [la, lo] of coords) {
+    const a = Math.round(la * f), b = Math.round(lo * f);
+    enc(a - pLat); enc(b - pLon);
+    pLat = a; pLon = b;
+  }
+  return out;
+}
+
+const FLEX = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+/** HERE Flexible Polyline in [lat, lon] (eine dritte Dimension wird übersprungen). */
+export function decodeFlexiblePolyline(s: string): [number, number][] {
+  let i = 0;
+  const uint = () => {
+    let res = 0, shift = 1, v: number;
+    do {
+      v = FLEX.indexOf(s[i++] ?? "");
+      if (v < 0) throw new Error("Ungültige Flexible Polyline");
+      res += (v & 0x1f) * shift; shift *= 32;
+    } while (v & 0x20);
+    return res;
+  };
+  const sint = () => { const u = uint(); return u % 2 ? -(u + 1) / 2 : u / 2; };
+  const version = uint();
+  if (version !== 1) throw new Error(`Flexible Polyline: unbekannte Version ${version}`);
+  const header = uint();
+  const f = 10 ** (header & 15), third = Math.floor(header / 16) & 7;
+  const out: [number, number][] = [];
+  let lat = 0, lon = 0;
+  while (i < s.length) {
+    lat += sint(); lon += sint();
+    if (third) sint();
+    out.push([lat / f, lon / f]);
+  }
+  return out;
+}

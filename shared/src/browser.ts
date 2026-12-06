@@ -5,3 +5,4 @@ export * from "./geo.js";
 export * from "./kml.js";
 export * from "./store.js";
 export * from "./edit.js";
+export * from "./routing.js";

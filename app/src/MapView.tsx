@@ -7,6 +7,7 @@ import type { Poi, Stay, TripBundle } from "@trippa/shared/browser";
 import { iconSvg } from "./icons";
 import { PROVIDERS } from "./providers";
 import { PRIO_RADIUS, type Selection, type Tab } from "./model";
+import type { RouteLine } from "./routes";
 
 interface Props {
   bundle: TripBundle;
@@ -22,6 +23,9 @@ interface Props {
   onMapClick?: (lon: number, lat: number) => void;
   /** Position des Eintrags, der gerade bearbeitet wird. */
   draftPos?: [number, number] | null;
+  /** Berechnete Routen (alle sichtbaren Varianten) und Tage, deren Skizze gezeigt wird. */
+  routeLines?: RouteLine[];
+  sketchDays?: Set<number>;
 }
 
 // Vite bündelt maplibre-gl um; den Worker daher ausdrücklich angeben.
@@ -31,11 +35,12 @@ const ROUTE = "#c8102e";
 const STAY_GREEN = "#1f6b3d";
 const WARN = "#d97f00";
 
-export function MapView({ bundle, pois, stays, tab, selection, providerId, onSelect, onProviderError, picking, onMapClick, draftPos }: Props) {
+export function MapView({ bundle, pois, stays, tab, selection, providerId, onSelect, onProviderError, picking, onMapClick, draftPos, routeLines, sketchDays }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
   const markers = useRef<maplibregl.Marker[]>([]);
   const routeData = useRef<FeatureCollection>({ type: "FeatureCollection", features: [] });
+  const roadData = useRef<FeatureCollection>({ type: "FeatureCollection", features: [] });
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
   const pickRef = useRef<{ on: boolean; cb?: (lon: number, lat: number) => void }>({ on: false });
@@ -50,17 +55,19 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
     const zoomClass = () => box.current?.classList.toggle("zlow", m.getZoom() < 7);
     m.on("zoom", zoomClass);
     zoomClass();
-    m.on("style.load", () => addRouteLayers(m, routeData.current));
+    m.on("style.load", () => addRouteLayers(m, routeData.current, roadData.current));
     m.on("click", (e) => {
       if (pickRef.current.on) pickRef.current.cb?.(e.lngLat.lng, e.lngLat.lat);
     });
-    m.on("click", "route-line", (e: MapLayerMouseEvent) => {
-      if (pickRef.current.on) return;
-      const day = e.features?.[0]?.properties?.day;
-      if (day) selectRef.current({ kind: "stage", day: Number(day) });
-    });
-    m.on("mouseenter", "route-line", () => (m.getCanvas().style.cursor = "pointer"));
-    m.on("mouseleave", "route-line", () => (m.getCanvas().style.cursor = ""));
+    for (const layer of ["route-line", "road-line"]) {
+      m.on("click", layer, (e: MapLayerMouseEvent) => {
+        if (pickRef.current.on) return;
+        const day = e.features?.[0]?.properties?.day;
+        if (day) selectRef.current({ kind: "stage", day: Number(day) });
+      });
+      m.on("mouseenter", layer, () => (m.getCanvas().style.cursor = "pointer"));
+      m.on("mouseleave", layer, () => (m.getCanvas().style.cursor = ""));
+    }
     map.current = m;
     if (import.meta.env.DEV) (window as unknown as { trippaMap: MlMap }).trippaMap = m; // zum Testen
     return () => m.remove();
@@ -75,19 +82,31 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
     return () => { stale = true; };
   }, [providerId, onProviderError]);
 
-  // Route
+  // Route: gezeichnete Skizze (Wegpunkte) und berechnete Straßenrouten
   useEffect(() => {
     const selDay = selection?.kind === "stage" ? selection.day : 0;
+    const roads = routeLines ?? [];
+    // Neben berechneten Routen wird die Skizze grau und gepunktet
+    const faint = roads.length > 0;
     routeData.current = {
       type: "FeatureCollection",
-      features: bundle.stages.filter((s) => s.waypoints.length > 1).map((s) => ({
+      features: bundle.stages.filter((s) => s.waypoints.length > 1 && (!sketchDays || sketchDays.has(s.day))).map((s) => ({
         type: "Feature",
-        properties: { day: s.day, sel: selDay === s.day ? 1 : 0, dim: selDay && selDay !== s.day ? 1 : 0, optional: s.optional ? 1 : 0 },
+        properties: { day: s.day, sel: selDay === s.day ? 1 : 0, dim: selDay && selDay !== s.day ? 1 : 0, optional: s.optional ? 1 : 0, faint: faint ? 1 : 0 },
         geometry: { type: "LineString", coordinates: s.waypoints.map(([la, lo]) => [lo, la]) },
       })),
     };
+    roadData.current = {
+      type: "FeatureCollection",
+      features: roads.map((l) => ({
+        type: "Feature",
+        properties: { day: l.day, key: l.key, color: l.color, dashed: l.dashed ? 1 : 0, offset: l.offset, stale: l.stale ? 1 : 0, sel: selDay === l.day ? 1 : 0, dim: selDay && selDay !== l.day ? 1 : 0 },
+        geometry: { type: "LineString", coordinates: l.coords.map(([la, lo]) => [lo, la]) },
+      })),
+    };
     (map.current?.getSource("route") as GeoJSONSource | undefined)?.setData(routeData.current);
-  }, [bundle.stages, selection]);
+    (map.current?.getSource("road") as GeoJSONSource | undefined)?.setData(roadData.current);
+  }, [bundle.stages, selection, routeLines, sketchDays]);
 
   // Marker
   useEffect(() => {
@@ -209,22 +228,44 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
   return <div className="mapbox" ref={box} />;
 }
 
-function addRouteLayers(m: MlMap, data: FeatureCollection) {
+function addRouteLayers(m: MlMap, data: FeatureCollection, roads: FeatureCollection) {
   if (m.getSource("route")) return;
   m.addSource("route", { type: "geojson", data });
+  m.addSource("road", { type: "geojson", data: roads });
   m.addLayer({
     id: "route-casing", type: "line", source: "route",
     layout: { "line-cap": "round", "line-join": "round" },
+    filter: ["!=", ["get", "faint"], 1],
     paint: { "line-color": "#ffffff", "line-width": ["case", ["==", ["get", "sel"], 1], 9, 6], "line-opacity": ["case", ["==", ["get", "dim"], 1], 0.3, 0.9] },
   });
   m.addLayer({
     id: "route-line", type: "line", source: "route",
     layout: { "line-cap": "round", "line-join": "round" },
     paint: {
-      "line-color": ROUTE,
-      "line-width": ["case", ["==", ["get", "sel"], 1], 6, 3.5],
-      "line-opacity": ["case", ["==", ["get", "dim"], 1], 0.3, 1],
-      "line-dasharray": ["case", ["==", ["get", "optional"], 1], ["literal", [2, 1.5]], ["literal", [1, 0]]],
+      "line-color": ["case", ["==", ["get", "faint"], 1], "#777777", ROUTE],
+      "line-width": ["case", ["==", ["get", "faint"], 1], 2, ["==", ["get", "sel"], 1], 6, 3.5],
+      "line-opacity": ["case", ["==", ["get", "dim"], 1], 0.3, ["==", ["get", "faint"], 1], 0.8, 1],
+      "line-dasharray": ["case", ["==", ["get", "faint"], 1], ["literal", [0.5, 2]], ["==", ["get", "optional"], 1], ["literal", [2, 1.5]], ["literal", [1, 0]]],
+    },
+  });
+  // Berechnete Routen: Farbe = Anbieter, gestrichelt = leichteres Gewicht, leicht versetzt nebeneinander
+  m.addLayer({
+    id: "road-casing", type: "line", source: "road",
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: {
+      "line-color": "#ffffff", "line-offset": ["get", "offset"],
+      "line-width": ["case", ["==", ["get", "sel"], 1], 7, 5],
+      "line-opacity": ["case", ["==", ["get", "dim"], 1], 0.25, 0.8],
+    },
+  });
+  m.addLayer({
+    id: "road-line", type: "line", source: "road",
+    layout: { "line-cap": "butt", "line-join": "round" },
+    paint: {
+      "line-color": ["get", "color"], "line-offset": ["get", "offset"],
+      "line-width": ["case", ["==", ["get", "sel"], 1], 4.5, 2.8],
+      "line-opacity": ["case", ["==", ["get", "dim"], 1], 0.3, ["==", ["get", "stale"], 1], 0.5, 1],
+      "line-dasharray": ["case", ["==", ["get", "dashed"], 1], ["literal", [2, 1.4]], ["literal", [1, 0]]],
     },
   });
 }

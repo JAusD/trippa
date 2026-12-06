@@ -7,3 +7,4 @@ export * from "./geo.js";
 export * from "./kml.js";
 export * from "./config.js";
 export * from "./edit.js";
+export * from "./routing.js";

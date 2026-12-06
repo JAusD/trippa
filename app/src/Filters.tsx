@@ -71,7 +71,7 @@ export function FilterOverlay(p: Props) {
  * Verschieben per Griff. Die Position bleibt im Browser gespeichert und wird im Kartenbereich gehalten,
  * auch wenn das Fenster kleiner wird oder die Seitenleiste auf- und zuklappt.
  */
-function useDraggable(key: string, visible: boolean) {
+export function useDraggable(key: string, visible: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(() => {
     try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; }

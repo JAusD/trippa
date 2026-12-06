@@ -18,3 +18,15 @@ React 19 + MapLibre GL + Firebase Web-SDK, gebaut mit Vite. Start aus dem Haupto
 Die Bearbeitungslogik steckt in `shared/src/edit.ts` (gleich für App und Tests), gespeichert wird über `src/write.ts`: Firestore als Batch, lokal über `PUT`/`DELETE /api/trips/...` des Entwicklungsservers, der jeden Eintrag noch einmal gegen das Datenmodell prüft.
 
 Das Installationspaket (Tauri) folgt in Phase 6.
+
+## Routing (Phase 5)
+
+Echte Straßenrouten mit den Fahrzeugmaßen (Höhe, Länge inkl. Fahrradträger, Breite, Gewicht). Overlay „Route“ unten rechts, verschiebbar wie der Filter.
+
+- **Varianten:** je Anbieter mit zulässigem Gesamtgewicht (durchgezogen) und mit Leichtgewicht (gestrichelt, Standard 3,5 t, sonst `vehicle.lightWeightT`). Rot = Stadia Maps (OpenStreetMap, Valhalla-Lkw-Profil), Blau = HERE (kommerzielle Lkw-Daten; bis 3,5 t als Pkw mit Maßen gerechnet). Jede Variante lässt sich ein- und ausblenden, die Linien liegen leicht versetzt nebeneinander.
+- **Berechnen:** „Tag N berechnen“ bei ausgewählter Etappe oder „Alle Etappen berechnen“. Gerechnet wird vom Nachtplatz des Vortags über die eingeplanten Ziele (in ihrer Reihenfolge) zum Nachtplatz. Die gezeichnete Skizze wird nicht angefahren; sie erscheint grau gepunktet, wenn „Skizze“ an ist, sonst nur bei Etappen ohne Route.
+- **Vergleich:** Bei ausgewählter Etappe zeigt das Overlay km, Fahrzeit und Hinweise je Variante. „veraltet“ heißt: Start, Ziel, Ziele oder Fahrzeug haben sich seitdem geändert.
+- **Speichern:** Stadia-Routen landen an der Etappe (`Stage.routes`); die Variante mit Gesamtgewicht setzt auch km und Fahrzeit. HERE-Routen bleiben nur im Browser und werden nach 30 Tagen verworfen, weil die HERE-Bedingungen kein dauerhaftes Speichern erlauben.
+- **Schlüssel** in `app/.env.local`: `VITE_STADIA_KEY` (auf localhost geht Stadia auch ohne) und `VITE_HERE_KEY`. Beide Gratispläne sind nur für nichtkommerzielle Nutzung.
+
+Der MCP-Server rechnet dieselben Routen mit `compute_route` (Schlüssel `TRIPPA_STADIA_KEY`, `TRIPPA_HERE_KEY`). Die Logik steht in `shared/src/routing.ts`.
