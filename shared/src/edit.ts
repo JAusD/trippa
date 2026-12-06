@@ -1,5 +1,6 @@
 import { applyPatch } from "./store.js";
 import { Poi, Stage, Stay, slugify, type ItemKind, type ItemOf, type TripBundle } from "./schema.js";
+import { fmtDriveTime, toStageRoute, type RouteResult } from "./routing.js";
 
 /**
  * Bearbeitungsschritte ohne Speicherzugriff (laufen im Browser und in Node).
@@ -75,6 +76,21 @@ export function setNight(b: TripBundle, day: number, stayId: string | null, by: 
   if (stayId && !b.stays.some((s) => s.id === stayId)) throw new Error(`Platz ${stayId} nicht gefunden.`);
   if ((st.stayId ?? null) === stayId) return [];
   return [patchItem(b, "stages", st.id, { stayId }, by)];
+}
+
+/**
+ * Speichert eine berechnete Route an der Etappe (ersetzt die Route gleichen Anbieters und Gewichts).
+ * Mit dem zulässigen Gesamtgewicht gerechnet, übernimmt sie auch km und Fahrzeit der Etappe.
+ * HERE-Routen werfen hier, weil sie nicht dauerhaft gespeichert werden dürfen.
+ */
+export function storeRoute(b: TripBundle, day: number, r: RouteResult, by: string): Change {
+  const st = b.stages.find((s) => s.day === day);
+  if (!st) throw new Error(`Etappe für Tag ${day} gibt es nicht.`);
+  const sr = toStageRoute(r);
+  const routes = [...st.routes.filter((x) => !(x.provider === sr.provider && x.weightT === sr.weightT)), sr]
+    .sort((a, c) => c.weightT - a.weightT);
+  const main = sr.weightT === b.trip.vehicle.weightT ? { km: Math.round(sr.km), driveTime: fmtDriveTime(sr.minutes) } : {};
+  return patchItem(b, "stages", st.id, { routes, ...main }, by);
 }
 
 /** Löscht einen Eintrag und entfernt Verweise darauf aus den Etappen. */
