@@ -177,10 +177,15 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
     if (!b.contains(draftPos)) m.easeTo({ center: draftPos, duration: 400 });
   }, [draftPos?.[0], draftPos?.[1]]);
 
-  // Ausschnitt an Auswahl anpassen
+  // Ausschnitt an Auswahl anpassen. Wird eine Auswahl nur geschlossen (gleicher Tab, gleiche Reise), bleibt der Ausschnitt.
+  const lastView = useRef("");
   useEffect(() => {
     const m = map.current;
     if (!m) return;
+    const view = `${bundle.trip.id}|${tab}`;
+    const sameView = lastView.current === view;
+    lastView.current = view;
+    if (!selection && sameView) return;
     const b = new LngLatBounds();
     const pad = { top: 60, bottom: 60, left: 60, right: 170 }; // rechts Platz für Beschriftungen
     if (selection?.kind === "stage") {

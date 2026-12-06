@@ -9,7 +9,7 @@ import {
 type Cat = { key: string; label: string; color: string; icon: string };
 const FALLBACK: Cat = { key: "?", label: "?", color: "#6d6d6d", icon: "map-pin" };
 
-interface Props {
+export interface Props {
   bundle: TripBundle;
   tab: Tab;
   onTab: (t: Tab) => void;
@@ -52,15 +52,8 @@ export function Sidebar(p: Props) {
   if (ed?.draft) {
     detail = <Editor bundle={bundle} draft={ed.draft} onChange={ed.onChange} onSave={ed.onSave} onCancel={ed.onCancel}
       onDelete={ed.onDelete} onPick={ed.onPick} picking={ed.picking} busy={ed.busy} error={ed.error} />;
-  } else if (selection?.kind === "stage") {
-    const st = bundle.stages.find((s) => s.day === selection.day);
-    if (st) detail = <StageCard {...p} stage={st} cats={cats} types={types} />;
-  } else if (selection?.kind === "poi") {
-    const poi = bundle.pois.find((x) => x.id === selection.id);
-    if (poi) detail = <PoiCard bundle={bundle} poi={poi} cats={cats} onSelect={p.onSelect} edit={ed} />;
-  } else if (selection?.kind === "stay") {
-    const s = bundle.stays.find((x) => x.id === selection.id);
-    if (s) detail = <StayCard bundle={bundle} stay={s} type={types.get(s.type) ?? FALLBACK} onSelect={p.onSelect} edit={ed} />;
+  } else if (selection) {
+    detail = <DetailCard {...p} />;
   }
 
   return (
@@ -93,6 +86,26 @@ export function Sidebar(p: Props) {
       </div>
     </aside>
   );
+}
+
+/** Ortskarte zur Auswahl (Etappe, Sehenswürdigkeit oder Platz); auch für die Infokarte über der Karte. */
+export function DetailCard(p: Props) {
+  const { bundle, selection } = p;
+  const cats = new Map(bundle.trip.poiCategories.map((c) => [c.key, c as Cat]));
+  const types = new Map(bundle.trip.stayTypes.map((c) => [c.key, c as Cat]));
+  if (selection?.kind === "stage") {
+    const st = bundle.stages.find((s) => s.day === selection.day);
+    return st ? <StageCard {...p} stage={st} cats={cats} types={types} /> : null;
+  }
+  if (selection?.kind === "poi") {
+    const poi = bundle.pois.find((x) => x.id === selection.id);
+    return poi ? <PoiCard bundle={bundle} poi={poi} cats={cats} onSelect={p.onSelect} edit={p.edit} /> : null;
+  }
+  if (selection?.kind === "stay") {
+    const s = bundle.stays.find((x) => x.id === selection.id);
+    return s ? <StayCard bundle={bundle} stay={s} type={types.get(s.type) ?? FALLBACK} onSelect={p.onSelect} edit={p.edit} /> : null;
+  }
+  return null;
 }
 
 function TabBtn({ t, cur, onTab, label, n }: { t: Tab; cur: Tab; onTab: (t: Tab) => void; label: string; n: number }) {

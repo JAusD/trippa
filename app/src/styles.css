@@ -222,3 +222,10 @@ code { font-size: 12px; background: var(--paper-2); padding: 1px 4px; border-rad
 .grip { cursor: grab; color: var(--ink-2); font-size: 16px; padding: 0 2px; user-select: none; touch-action: none; }
 .grip:hover { color: var(--ink); }
 body.dragging, body.dragging * { cursor: grabbing !important; user-select: none; }
+
+/* Infokarte über der Karte (bei eingeklappter Seitenleiste) */
+.info-overlay { left: 32px; bottom: 30px; width: min(360px, calc(100% - 90px)); max-height: calc(100% - 90px); overflow-y: auto; }
+.info-overlay .card { margin: 0; border: 0; background: transparent; padding: 12px 14px; }
+.info-overlay .card-head { padding-right: 26px; }
+.info-close { position: absolute; top: 6px; right: 6px; z-index: 1; width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--paper-2); color: var(--ink); font-size: 18px; line-height: 1; padding: 0; }
+.info-close:hover { background: var(--line); }

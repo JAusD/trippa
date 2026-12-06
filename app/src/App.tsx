@@ -3,7 +3,7 @@ import type { User } from "firebase/auth";
 import { dataMode, useTripBundle, useTrips } from "./data";
 import { login, logout, watchUser } from "./firebase";
 import { MapView } from "./MapView";
-import { Sidebar } from "./Sidebar";
+import { DetailCard, Sidebar, type Props as SideProps } from "./Sidebar";
 import { FilterOverlay } from "./Filters";
 import { PROVIDERS, defaultProvider } from "./providers";
 import type { Change } from "@trippa/shared/browser";
@@ -127,6 +127,7 @@ export function App() {
 
   function startEdit() {
     if (!bundle || !selection) return;
+    if (!sideOpen) setSideOpen(true); // Formulare brauchen den Platz der Seitenleiste
     setEditError(undefined);
     if (selection.kind === "poi") { const p = bundle.pois.find((x) => x.id === selection.id); if (p) setDraft(poiDraft(bundle, p)); }
     if (selection.kind === "stay") { const x = bundle.stays.find((y) => y.id === selection.id); if (x) setDraft(stayDraft(bundle, x)); }
@@ -139,6 +140,14 @@ export function App() {
     setDraft({ ...draft, values: { ...draft.values, lat: f(lat), lon: f(lon) } } as Draft);
     setPicking(false);
   }
+
+  // Esc schließt die Infokarte über der Karte
+  useEffect(() => {
+    if (sideOpen || !selection || picking) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setSelection(null); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [sideOpen, selection, picking]);
 
   // Esc bricht den Positionsmodus ab
   useEffect(() => {
@@ -156,10 +165,20 @@ export function App() {
   const select = (s: Selection) => {
     if (picking) return;
     if (draft) closeEditor();
-    if (s && !sideOpen) setSideOpen(true); // Ortskarte braucht die Seitenleiste
+    // Bei eingeklappter Seitenleiste erscheint die Ortskarte als kleine Infokarte über der Karte.
     setSelection(s);
     if (s?.kind === "stay" && tab !== "sleep" && !bundle?.stages.some((st) => st.stayId === s.id)) setTab("sleep");
   };
+
+  const sideProps: SideProps | null = bundle && poiFilter && stayFilter ? {
+    bundle, tab, onTab: changeTab, selection, onSelect: select, pois, stays,
+    poiFilter, onPoiFilter: setPoiFilter, stayFilter, onStayFilter: setStayFilter,
+    edit: canEdit ? {
+      draft, picking, busy, error: editError, by,
+      onChange: setDraft, onSave: saveDraft, onCancel: closeEditor, onDelete: deleteDraft,
+      onPick: () => setPicking((x) => !x), onEdit: startEdit, onNew: startNew, onNewStage: newStageAndEdit, onCommit: commit,
+    } : undefined,
+  } : null;
 
   const needsLogin = dataMode === "firestore" && authReady && !user;
 
@@ -198,7 +217,7 @@ export function App() {
           <p>Bitte mit dem Google-Konto anmelden, das in der Reise als Mitglied eingetragen ist.</p>
           <button className="btn" onClick={() => login().catch((e) => setNotice(String(e.message ?? e)))}>Mit Google anmelden</button>
         </div>
-      ) : !bundle ? (
+      ) : !bundle || !sideProps ? (
         <div className="center-card">
           {tripsError || bundleError ? <p className="err">Fehler: {tripsError ?? bundleError}</p>
             : authReady && trips.length === 0 ? <EmptyHint loggedIn={user?.email ?? null} />
@@ -207,16 +226,7 @@ export function App() {
       ) : (
         <main className="body">
           <div className={`side-wrap${sideOpen ? "" : " closed"}`} aria-hidden={!sideOpen}>
-          <Sidebar
-            bundle={bundle} tab={tab} onTab={changeTab} selection={selection} onSelect={select}
-            pois={pois} stays={stays}
-            poiFilter={poiFilter!} onPoiFilter={setPoiFilter} stayFilter={stayFilter!} onStayFilter={setStayFilter}
-            edit={canEdit ? {
-              draft, picking, busy, error: editError, by,
-              onChange: setDraft, onSave: saveDraft, onCancel: closeEditor, onDelete: deleteDraft,
-              onPick: () => setPicking((x) => !x), onEdit: startEdit, onNew: startNew, onNewStage: newStageAndEdit, onCommit: commit,
-            } : undefined}
-          />
+          <Sidebar {...sideProps} />
           </div>
           <div className="map-wrap">
           <button className="side-toggle" onClick={() => setSideOpen(!sideOpen)}
@@ -226,6 +236,12 @@ export function App() {
           <FilterOverlay bundle={bundle} tab={tab} onTab={changeTab} open={filterOpen} onOpen={setFilterOpen} showTabs={!sideOpen}
             poiFilter={poiFilter!} onPoiFilter={setPoiFilter} stayFilter={stayFilter!} onStayFilter={setStayFilter}
             poiCount={pois.length} stayCount={stays.length} />
+          {!sideOpen && selection && !draft && (
+            <div className="overlay info-overlay" role="dialog" aria-label="Infokarte">
+              <button className="info-close" onClick={() => setSelection(null)} aria-label="Infokarte schließen" title="Schließen (Esc)">×</button>
+              <DetailCard {...sideProps} />
+            </div>
+          )}
           <MapView bundle={bundle} pois={pois} stays={stays} tab={tab} selection={selection}
             providerId={providerId} onSelect={select} onProviderError={onProviderError}
             picking={picking} onMapClick={onMapClick} draftPos={draftPos} />
