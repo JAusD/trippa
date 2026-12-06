@@ -52,6 +52,57 @@ export const StageRoute = z.object({
   legs: z.array(z.object({ km: z.number().nonnegative(), minutes: z.number().nonnegative() })).default([]),
 });
 
+/** Vermutete Ursache einer Engstelle (Ergebnis der Recherche). */
+export const PinchCause = z.enum(["gewicht", "hoehe", "laenge", "breite", "lkw-verbot", "baustelle", "sperrung", "datenfehler", "sonstiges", "unklar"]);
+
+/** Beschränkung aus OpenStreetMap an einer Engstelle (lokale Prüfung über Overpass). */
+export const OsmFinding = z.object({
+  /** z. B. way/123456 */
+  osm: z.string(),
+  name: z.string().optional(),
+  tag: z.string(),
+  value: z.string(),
+  /** Betrifft das Fahrzeug (mit zulässigem Gesamtgewicht und seinen Maßen). */
+  relevant: z.boolean(),
+  reason: z.string(),
+});
+
+/**
+ * Rechercheauftrag zu einer Engstelle: Abschnitt, den nur die leichte Route nimmt.
+ * Die App legt ihn an, Claude erledigt ihn über den MCP-Server (list_pinch_checks, answer_pinch_check).
+ * Gespeichert werden nur Anfang, Mitte und Ende des Abschnitts, nicht die Route selbst
+ * (HERE und Google erlauben kein dauerhaftes Speichern ihrer Routen).
+ */
+export const PinchCheck = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  provider: z.enum(["stadia", "here", "google"]),
+  lightT: z.number().positive(),
+  heavyT: z.number().positive(),
+  km: z.number().nonnegative(),
+  from: z.tuple([lat, lon]),
+  mid: z.tuple([lat, lon]),
+  to: z.tuple([lat, lon]),
+  /** Straßennamen und -nummern entlang des Abschnitts (aus OSM). */
+  roads: z.array(z.string()).default([]),
+  osm: z.array(OsmFinding).default([]),
+  /** Frage oder Hinweis der Person, die den Auftrag angelegt hat. */
+  note: z.string().optional(),
+  status: z.enum(["offen", "erledigt"]),
+  requestedAt: z.string(),
+  requestedBy: z.string(),
+  answer: z.object({
+    summary: z.string().min(1),
+    cause: PinchCause,
+    /** Gilt die Beschränkung für dieses Fahrzeug? */
+    relevant: z.enum(["ja", "nein", "unklar"]),
+    /** Bis wann die Beschränkung gilt (Baustellen, Sperrungen). */
+    validUntil: isoDate.optional(),
+    sources: z.array(Link).default([]),
+    answeredAt: z.string(),
+    answeredBy: z.string(),
+  }).optional(),
+});
+
 /** Felder, die jeder gespeicherte Eintrag trägt (für Zusammenführen und Anzeige „wer hat was geändert“). */
 export const Meta = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "nur Kleinbuchstaben, Ziffern und Bindestriche"),
@@ -84,6 +135,8 @@ export const Stage = Meta.extend({
   note: z.string().optional(),
   /** Berechnete Routen, je Anbieter und Gewicht höchstens eine. */
   routes: z.array(StageRoute).default([]),
+  /** Rechercheaufträge zu Engstellen dieser Etappe. */
+  pinchChecks: z.array(PinchCheck).default([]),
 });
 
 export const Amenities = z.object({
@@ -146,6 +199,9 @@ export type Vehicle = z.infer<typeof Vehicle>;
 export type Trip = z.infer<typeof Trip>;
 export type Stage = z.infer<typeof Stage>;
 export type StageRoute = z.infer<typeof StageRoute>;
+export type PinchCheck = z.infer<typeof PinchCheck>;
+export type OsmFinding = z.infer<typeof OsmFinding>;
+export type PinchCause = z.infer<typeof PinchCause>;
 export type Stay = z.infer<typeof Stay>;
 export type Poi = z.infer<typeof Poi>;
 

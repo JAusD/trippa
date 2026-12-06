@@ -2,6 +2,7 @@ import { useState } from "react";
 import { PROVIDER_INFO, fmtDriveTime, routePoints, type TripBundle } from "@trippa/shared/browser";
 import { useDraggable } from "./drag";
 import { providerReady, type RoutesState } from "./routes";
+import { PinchList, PinchPanel } from "./PinchPanel";
 
 const de = (n: number) => n.toLocaleString("de-DE");
 
@@ -23,7 +24,12 @@ export function RouteOverlay(p: Props) {
         <span className="grip" onPointerDown={onGrip} onDoubleClick={reset} title="Ziehen zum Verschieben, Doppelklick setzt zurück" aria-label="Routen verschieben">⠿</span>
         <RouteToggle open={open} onOpen={setOpen} progress={p.routes.progress} />
       </div>
-      {open && <div className="ov-body"><RouteControls {...p} /></div>}
+      {(open || p.routes.activeItem) && (
+        <div className="ov-body">
+          {p.routes.activeItem && <PinchPanel bundle={p.bundle} routes={p.routes} item={p.routes.activeItem} canSave={p.canSave} />}
+          {open && <RouteControls {...p} />}
+        </div>
+      )}
     </div>
   );
 }
@@ -34,6 +40,7 @@ export function RouteSection(p: Props) {
   return (
     <section className="route-section">
       <RouteToggle open={open} onOpen={setOpen} progress={p.routes.progress} />
+      {p.routes.activeItem && <PinchPanel bundle={p.bundle} routes={p.routes} item={p.routes.activeItem} canSave={p.canSave} />}
       {open && <RouteControls {...p} />}
     </section>
   );
@@ -120,6 +127,8 @@ function RouteControls({ bundle, routes: r, selectedDay, canSave }: Props) {
               </tbody>
             </table>
           )}
+
+          {st && <PinchList routes={r} day={st.day} />}
 
           {st && detail?.result && labels.length > 1 && (
             <table className="route-table legs-table">

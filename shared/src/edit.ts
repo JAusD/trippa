@@ -1,5 +1,6 @@
 import { applyPatch } from "./store.js";
-import { Poi, Stage, Stay, slugify, type ItemKind, type ItemOf, type TripBundle } from "./schema.js";
+import { PinchCheck, Poi, Stage, Stay, slugify, type ItemKind, type ItemOf, type OsmFinding, type TripBundle } from "./schema.js";
+import { matchPinchCheck, pinchId, sectionPoints } from "./pinch.js";
 import { fmtDriveTime, toStageRoute, type RouteResult } from "./routing.js";
 
 /**
@@ -91,6 +92,55 @@ export function storeRoute(b: TripBundle, day: number, r: RouteResult, by: strin
     .sort((a, c) => c.weightT - a.weightT);
   const main = sr.weightT === b.trip.vehicle.weightT ? { km: Math.round(sr.km), driveTime: fmtDriveTime(sr.minutes) } : {};
   return patchItem(b, "stages", st.id, { routes, ...main }, by);
+}
+
+function stageOf(b: TripBundle, day: number): Stage {
+  const st = b.stages.find((s) => s.day === day);
+  if (!st) throw new Error(`Etappe für Tag ${day} gibt es nicht.`);
+  return st;
+}
+
+/**
+ * Legt einen Rechercheauftrag zu einer Engstelle an (oder erneuert ihn: Status wieder offen, alte Antwort entfällt).
+ * Gespeichert werden Anfang, Mitte und Ende des Abschnitts, Straßennamen und der OSM-Befund.
+ */
+export function requestPinchCheck(b: TripBundle, day: number, d: {
+  provider: PinchCheck["provider"]; lightT: number; heavyT: number; km: number; coords: [number, number][];
+  roads?: string[]; osm?: OsmFinding[]; note?: string;
+}, by: string): Change {
+  const st = stageOf(b, day);
+  const pts = sectionPoints(d.coords);
+  const old = matchPinchCheck(st.pinchChecks, d);
+  const check = PinchCheck.parse({
+    id: old?.id ?? pinchId(d.provider, d.lightT, pts.mid),
+    provider: d.provider, lightT: d.lightT, heavyT: d.heavyT, km: d.km, ...pts,
+    roads: d.roads ?? old?.roads ?? [], osm: d.osm ?? old?.osm ?? [],
+    ...(d.note?.trim() ? { note: d.note.trim() } : {}),
+    status: "offen", requestedAt: now(), requestedBy: by,
+  });
+  return patchItem(b, "stages", st.id, { pinchChecks: [...st.pinchChecks.filter((c) => c.id !== check.id), check] }, by);
+}
+
+/** Trägt das Ergebnis einer Recherche ein und setzt den Auftrag auf erledigt. */
+export function answerPinchCheck(b: TripBundle, day: number, checkId: string, a: {
+  summary: string; cause: NonNullable<PinchCheck["answer"]>["cause"]; relevant: NonNullable<PinchCheck["answer"]>["relevant"];
+  validUntil?: string; sources?: { label: string; url: string }[];
+}, by: string): Change {
+  const st = stageOf(b, day);
+  const cur = st.pinchChecks.find((c) => c.id === checkId);
+  if (!cur) throw new Error(`Rechercheauftrag ${checkId} an Tag ${day} nicht gefunden.`);
+  const next = PinchCheck.parse({
+    ...cur, status: "erledigt",
+    answer: { summary: a.summary, cause: a.cause, relevant: a.relevant, ...(a.validUntil ? { validUntil: a.validUntil } : {}), sources: a.sources ?? [], answeredAt: now(), answeredBy: by },
+  });
+  return patchItem(b, "stages", st.id, { pinchChecks: st.pinchChecks.map((c) => (c.id === checkId ? next : c)) }, by);
+}
+
+/** Entfernt einen Rechercheauftrag. */
+export function dropPinchCheck(b: TripBundle, day: number, checkId: string, by: string): Change {
+  const st = stageOf(b, day);
+  if (!st.pinchChecks.some((c) => c.id === checkId)) throw new Error(`Rechercheauftrag ${checkId} an Tag ${day} nicht gefunden.`);
+  return patchItem(b, "stages", st.id, { pinchChecks: st.pinchChecks.filter((c) => c.id !== checkId) }, by);
 }
 
 /** Löscht einen Eintrag und entfernt Verweise darauf aus den Etappen. */

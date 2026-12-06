@@ -274,7 +274,8 @@ export function App() {
           <MapView bundle={bundle} pois={pois} stays={stays} tab={tab} selection={selection}
             providerId={providerId} onSelect={select} onProviderError={onProviderError}
             picking={picking} onMapClick={onMapClick} draftPos={draftPos}
-            routeLines={routes.lines} sketchDays={routes.sketchDays} diffs={routes.shownDiffs} />
+            routeLines={routes.lines} sketchDays={routes.sketchDays} diffs={routes.shownDiffs}
+            activeDiff={routes.active?.id} onDiffClick={(day, id) => { select({ kind: "stage", day }); routes.setActive({ day, id }); }} />
           </div>
         </main>
       )}

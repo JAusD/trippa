@@ -37,8 +37,8 @@ export function applyPatch<K extends ItemKind>(kind: K, current: ItemOf<K>, patc
  * Ergänzt Felder, die in älteren gespeicherten Einträgen fehlen (z. B. Stage.routes vor Phase 5).
  * Gelesen wird ohne Schema-Prüfung; ohne diese Ergänzung stürzen App und MCP bei alten Daten ab.
  */
-export function normalizeStage<T extends Partial<Stage>>(s: T): T & Pick<Stage, "routes" | "poiIds" | "waypoints"> {
-  return { ...s, routes: s.routes ?? [], poiIds: s.poiIds ?? [], waypoints: s.waypoints ?? [] };
+export function normalizeStage<T extends Partial<Stage>>(s: T): T & Pick<Stage, "routes" | "poiIds" | "waypoints" | "pinchChecks"> {
+  return { ...s, routes: s.routes ?? [], poiIds: s.poiIds ?? [], waypoints: s.waypoints ?? [], pinchChecks: s.pinchChecks ?? [] };
 }
 export function normalizeBundle(b: TripBundle): TripBundle {
   return { ...b, stages: b.stages.map((s) => normalizeStage(s)) };
