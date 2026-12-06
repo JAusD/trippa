@@ -4,6 +4,7 @@ import { dataMode, useTripBundle, useTrips } from "./data";
 import { login, logout, watchUser } from "./firebase";
 import { MapView } from "./MapView";
 import { Sidebar } from "./Sidebar";
+import { FilterOverlay } from "./Filters";
 import { PROVIDERS, defaultProvider } from "./providers";
 import type { Change } from "@trippa/shared/browser";
 import { addStage, deleteChanges, draftToChanges, poiDraft, stageDraft, stayDraft, type Draft } from "./Editor";
@@ -33,6 +34,12 @@ export function App() {
   const [stayFilter, setStayFilter] = useState<StayFilter | null>(null);
   const [providerId, setProviderId] = useState<string>(() => defaultProvider(saved("map")));
   const [notice, setNotice] = useState<string>();
+
+  // Seitenleiste und Filter-Overlay: auf-/zuklappbar, Zustand bleibt gespeichert
+  const [sideOpen, setSideOpenRaw] = useState(saved("side") !== "zu");
+  const [filterOpen, setFilterOpenRaw] = useState(saved("filter") !== "zu");
+  const setSideOpen = (o: boolean) => { setSideOpenRaw(o); save("side", o ? "auf" : "zu"); };
+  const setFilterOpen = (o: boolean) => { setFilterOpenRaw(o); save("filter", o ? "auf" : "zu"); };
 
   // Bearbeiten
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -149,6 +156,7 @@ export function App() {
   const select = (s: Selection) => {
     if (picking) return;
     if (draft) closeEditor();
+    if (s && !sideOpen) setSideOpen(true); // Ortskarte braucht die Seitenleiste
     setSelection(s);
     if (s?.kind === "stay" && tab !== "sleep" && !bundle?.stages.some((st) => st.stayId === s.id)) setTab("sleep");
   };
@@ -198,6 +206,7 @@ export function App() {
         </div>
       ) : (
         <main className="body">
+          <div className={`side-wrap${sideOpen ? "" : " closed"}`} aria-hidden={!sideOpen}>
           <Sidebar
             bundle={bundle} tab={tab} onTab={changeTab} selection={selection} onSelect={select}
             pois={pois} stays={stays}
@@ -208,9 +217,19 @@ export function App() {
               onPick: () => setPicking((x) => !x), onEdit: startEdit, onNew: startNew, onNewStage: newStageAndEdit, onCommit: commit,
             } : undefined}
           />
+          </div>
+          <div className="map-wrap">
+          <button className="side-toggle" onClick={() => setSideOpen(!sideOpen)}
+            title={sideOpen ? "Seitenleiste einklappen" : "Seitenleiste ausklappen"} aria-label={sideOpen ? "Seitenleiste einklappen" : "Seitenleiste ausklappen"}>
+            {sideOpen ? "‹" : "›"}
+          </button>
+          <FilterOverlay bundle={bundle} tab={tab} onTab={changeTab} open={filterOpen} onOpen={setFilterOpen} showTabs={!sideOpen}
+            poiFilter={poiFilter!} onPoiFilter={setPoiFilter} stayFilter={stayFilter!} onStayFilter={setStayFilter}
+            poiCount={pois.length} stayCount={stays.length} />
           <MapView bundle={bundle} pois={pois} stays={stays} tab={tab} selection={selection}
             providerId={providerId} onSelect={select} onProviderError={onProviderError}
             picking={picking} onMapClick={onMapClick} draftPos={draftPos} />
+          </div>
         </main>
       )}
     </div>

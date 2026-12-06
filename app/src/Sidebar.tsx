@@ -2,7 +2,7 @@ import { planPoi, setNight, type Change, type Poi, type Stage, type Stay, type T
 import { Editor, type Draft } from "./Editor";
 import { Icon } from "./icons";
 import {
-  AMENITIES, DOG_TEXT, PRIOS, fmtDate, groupBy, poiDay, toggleExclusive,
+  AMENITIES, DOG_TEXT, fmtDate, groupBy, poiDay,
   type PoiFilter, type Selection, type StayFilter, type Tab,
 } from "./model";
 
@@ -124,43 +124,12 @@ function DayList({ bundle, onSelect }: { bundle: TripBundle; onSelect: (s: Selec
   );
 }
 
-function Chip({ on, onClick, color, icon, children, title }: { on: boolean; onClick: () => void; color?: string; icon?: string; children: React.ReactNode; title?: string }) {
-  return (
-    <button className={`chip${on ? " on" : ""}`} onClick={onClick} title={title} style={color ? ({ "--c": color } as React.CSSProperties) : undefined}>
-      {icon && <Icon name={icon} size={13} />}{children}
-    </button>
-  );
-}
-
 function PoiList(p: Props & { cats: Map<string, Cat> }) {
-  const { bundle, poiFilter: f, onPoiFilter: set, cats } = p;
-  const allCats = bundle.trip.poiCategories.map((c) => c.key);
+  const { bundle, cats } = p;
   const groups = groupBy([...p.pois].sort(byPrioName), (x) => x.region ?? "Ohne Region");
   return (
     <>
       {p.edit && <button className="btn add-btn" onClick={() => p.edit!.onNew("pois")}>+ Neue Sehenswürdigkeit</button>}
-      <div className="filters">
-        <div className="chips">
-          {PRIOS.map((pr) => (
-            <Chip key={pr} on={f.prio.has(pr)} onClick={() => set({ ...f, prio: toggleExclusive(f.prio, [...PRIOS], pr) })}>
-              <span className={`dot prio-${pr}`} />{pr}
-            </Chip>
-          ))}
-        </div>
-        <div className="chips">
-          {bundle.trip.poiCategories.map((c) => (
-            <Chip key={c.key} on={f.cats.has(c.key)} color={c.color} icon={c.icon}
-              onClick={() => set({ ...f, cats: toggleExclusive(f.cats, allCats, c.key) })}>{c.label}</Chip>
-          ))}
-        </div>
-        <div className="chips">
-          {(["alle", "route", "abseits"] as const).map((r) => (
-            <Chip key={r} on={f.route === r} onClick={() => set({ ...f, route: r })}>
-              {r === "alle" ? "Alle" : r === "route" ? "Auf der Route" : "Abseits"}
-            </Chip>
-          ))}
-        </div>
-      </div>
       {groups.map(([region, items]) => (
         <section key={region}>
           <h3 className="group">{region} <span className="count">{items.length}</span></h3>
@@ -187,35 +156,12 @@ function PoiList(p: Props & { cats: Map<string, Cat> }) {
 }
 
 function StayList(p: Props & { types: Map<string, Cat> }) {
-  const { bundle, stayFilter: f, onStayFilter: set, types } = p;
-  const allTypes = bundle.trip.stayTypes.map((c) => c.key);
+  const { bundle, types } = p;
   const planned = new Set(bundle.stages.map((s) => s.stayId).filter(Boolean));
   const groups = groupBy([...p.stays].sort((a, b) => (b.sourceRating ?? 0) - (a.sourceRating ?? 0)), (x) => x.region ?? "Ohne Region");
   return (
     <>
       {p.edit && <button className="btn add-btn" onClick={() => p.edit!.onNew("stays")}>+ Neuer Platz</button>}
-      <div className="filters">
-        <div className="chips">
-          {bundle.trip.stayTypes.map((c) => (
-            <Chip key={c.key} on={f.types.has(c.key)} color={c.color} icon={c.icon}
-              onClick={() => set({ ...f, types: toggleExclusive(f.types, allTypes, c.key) })}>{c.label}</Chip>
-          ))}
-        </div>
-        <div className="chips">
-          {AMENITIES.map(([k, label, icon]) => (
-            <Chip key={k} on={f.amenities.has(k)} icon={icon} title={`nur mit ${label}`}
-              onClick={() => { const a = new Set(f.amenities); a.has(k) ? a.delete(k) : a.add(k); set({ ...f, amenities: a }); }}>{label}</Chip>
-          ))}
-        </div>
-        <div className="chips">
-          <Chip on={f.dogsOnly} icon="dog" onClick={() => set({ ...f, dogsOnly: !f.dogsOnly })}>Hund erlaubt</Chip>
-          <Chip on={f.fitsOnly} onClick={() => set({ ...f, fitsOnly: !f.fitsOnly })} title="ohne Größenhinweis">passt ({String(bundle.trip.vehicle.lengthM).replace(".", ",")} m)</Chip>
-          <Chip on={f.hideClosed} onClick={() => set({ ...f, hideClosed: !f.hideClosed })}>ohne geschlossene</Chip>
-          {[0, 4, 4.5].map((s) => (
-            <Chip key={s} on={f.minStars === s} onClick={() => set({ ...f, minStars: s })}>{s ? `★ ${String(s).replace(".", ",")}+` : "alle ★"}</Chip>
-          ))}
-        </div>
-      </div>
       {groups.map(([region, items]) => (
         <section key={region}>
           <h3 className="group">{region} <span className="count">{items.length}</span></h3>
