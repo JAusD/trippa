@@ -50,7 +50,7 @@ Umgebungsvariablen:
 | `TRIPPA_SERVICE_ACCOUNT` | Pfad zur Firebase-Dienstkonto-Datei; wenn gesetzt, wird Firestore genutzt |
 | `TRIPPA_DATA_DIR` | Ordner für JSON-Dateien, wenn kein Dienstkonto gesetzt ist (Standard `data`) |
 | `TRIPPA_USER` | Name, der bei Änderungen als „geändert von“ gespeichert wird |
-| `TRIPPA_STADIA_KEY`, `TRIPPA_HERE_KEY` | Schlüssel der Routing-Dienste für `compute_route` (optional, siehe `app/README.md`) |
+| `TRIPPA_STADIA_KEY`, `TRIPPA_HERE_KEY`, `TRIPPA_GOOGLE_KEY` | Schlüssel der Routing-Dienste für `compute_route` (optional, siehe `app/README.md`) |
 
 **Claude Code**
 

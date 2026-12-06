@@ -68,7 +68,7 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
         const p = e.features?.[0]?.properties;
         if (!p) return;
         m.getCanvas().style.cursor = "help";
-        pop.setLngLat(e.lngLat).setHTML(`<b>Engstelle Tag ${p.day}</b><br>Nur die ${p.lightT}-t-Route fährt hier (${p.km} km). Die ${p.heavyT}-t-Route meidet den Abschnitt, vermutlich wegen einer Gewichts-, Höhen- oder Lkw-Beschränkung. Anbieter: ${p.provider === "here" ? "HERE" : "Stadia"}.`).addTo(m);
+        pop.setLngLat(e.lngLat).setHTML(`<b>Engstelle Tag ${p.day}</b><br>Nur die ${p.lightT}-t-Route fährt hier (${p.km} km). Die ${p.heavyT}-t-Route meidet den Abschnitt, vermutlich wegen einer Gewichts-, Höhen- oder Lkw-Beschränkung. Anbieter: ${p.provider === "here" ? "HERE" : p.provider === "google" ? "Google" : "Stadia"}.`).addTo(m);
       });
       m.on("mouseleave", layer, () => { m.getCanvas().style.cursor = ""; pop.remove(); });
     }

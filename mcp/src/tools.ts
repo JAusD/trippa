@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   AMENITY_ICONS, DEFAULT_POI_CATEGORIES, DEFAULT_STAY_TYPES, DogPolicy, Poi, Priority, Stage, Stay, Trip, Vehicle,
-  PROVIDER_INFO, ROUTE_PROVIDERS, applyPatch, computeRoute, distanceKm, isStale, routePoints, routeWeights, slugify, storeRoute, toKml,
+  NO_DIMENSIONS, PROVIDER_INFO, ROUTE_PROVIDERS, applyPatch, computeRoute, distanceKm, isStale, routePoints, routeWeights, slugify, storeRoute, toKml,
   type ItemKind, type RouteKeys, type RouteProviderId, type Store, type TripBundle,
 } from "@trippa/shared";
 
@@ -257,8 +257,8 @@ export const TOOLS = [
   def({
     name: "compute_route", title: "Wohnmobil-Route berechnen",
     description: "Berechnet die echte Straßenroute einer Etappe mit den Fahrzeugmaßen (Höhe, Länge, Gewicht): vom Nachtplatz des Vortags über die eingeplanten POIs (in Reihenfolge) zum Nachtplatz. " +
-      "Anbieter: stadia (OpenStreetMap, Valhalla-Lkw-Profil) und here (kommerzielle Lkw-Daten). Gerechnet wird je Anbieter mit dem zulässigen Gesamtgewicht und mit dem Leichtgewicht (Standard 3,5 t). " +
-      "Stadia-Routen werden an der Etappe gespeichert (save=true; mit Gesamtgewicht auch km und Fahrzeit), HERE-Routen nur zurückgegeben, weil HERE kein dauerhaftes Speichern erlaubt.",
+      "Anbieter: stadia (OpenStreetMap, Valhalla-Lkw-Profil), here (kommerzielle Lkw-Daten) und google (nur Pkw, ohne Maße, als Vergleich). Gerechnet wird bei stadia und here mit dem zulässigen Gesamtgewicht und mit dem Leichtgewicht (Standard 3,5 t). " +
+      "Stadia-Routen werden an der Etappe gespeichert (save=true; mit Gesamtgewicht auch km und Fahrzeit), HERE- und Google-Routen nur zurückgegeben, weil beide kein dauerhaftes Speichern erlauben. legs enthält km und Minuten je Teilstrecke.",
     input: {
       tripId, day: z.number().int().positive(),
       providers: z.array(z.enum(ROUTE_PROVIDERS)).optional().describe("Standard: alle Anbieter mit hinterlegtem Schlüssel (stadia geht auch ohne)"),
@@ -274,7 +274,7 @@ export const TOOLS = [
       const points = routePoints(b, st);
       const out = [];
       for (const provider of prov) {
-        for (const weightT of weightsT ?? routeWeights(b.trip.vehicle)) {
+        for (const weightT of NO_DIMENSIONS.includes(provider) ? [0] : (weightsT ?? routeWeights(b.trip.vehicle))) {
           try {
             const r = await computeRoute({ provider, points, vehicle: b.trip.vehicle, weightT, keys, fetch: ctx.fetch });
             let saved = false;
@@ -283,7 +283,7 @@ export const TOOLS = [
               if (ch.op === "put") { await ctx.store.putItem(tid, "stages", ch.item as Stage); b = { ...b, stages: b.stages.map((s) => (s.id === ch.item.id ? (ch.item as Stage) : s)) }; }
               saved = true;
             }
-            out.push({ provider, weightT, km: r.km, minutes: r.minutes, warnings: r.warnings, saved });
+            out.push({ provider, weightT: weightT || undefined, km: r.km, minutes: r.minutes, legs: r.legs, warnings: r.warnings, saved });
           } catch (e) {
             out.push({ provider, weightT, error: e instanceof Error ? e.message : String(e) });
           }

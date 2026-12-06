@@ -8,18 +8,27 @@ import type { Stage, StageRoute, TripBundle, Vehicle } from "./schema.js";
  * - Stadia Maps: gehostetes Valhalla mit Lkw-Profil auf OpenStreetMap-Daten. Ergebnisse dürfen gespeichert werden.
  * - HERE Routing v8: kommerzielle Lkw-Daten. Laut HERE-Bedingungen (Abschnitt 8) nur bis zu 30 Tage
  *   zwischenspeichern, deshalb nie in Firestore oder data/ ablegen.
+ * - Google Routes API: nur Pkw (keine Fahrzeugmaße), als Vergleich. Laut Google-Bedingungen (EEA, B.20.2)
+ *   dürfen nur Koordinaten bis 30 Tage zwischengespeichert werden; deshalb wie HERE nur im Browser.
+ *   Wegbeschreibungen (steps) werden nicht abgefragt.
  */
 
-export const ROUTE_PROVIDERS = ["stadia", "here"] as const;
+export const ROUTE_PROVIDERS = ["stadia", "here", "google"] as const;
 export type RouteProviderId = (typeof ROUTE_PROVIDERS)[number];
 
 export const PROVIDER_INFO: Record<RouteProviderId, { label: string; storable: boolean }> = {
   stadia: { label: "Stadia (OSM)", storable: true },
   here: { label: "HERE", storable: false },
+  google: { label: "Google Pkw", storable: false },
 };
 
-/** Höchstens so lange darf ein HERE-Ergebnis zwischengespeichert werden. */
-export const HERE_CACHE_DAYS = 30;
+/** Anbieter ohne Fahrzeugmaße: rechnen nur eine Variante (Gewicht 0 = „ohne Maße“). */
+export const NO_DIMENSIONS: readonly RouteProviderId[] = ["google"];
+
+/** Höchstens so lange darf ein HERE- oder Google-Ergebnis zwischengespeichert werden. */
+export const CACHE_DAYS = 30;
+/** @deprecated CACHE_DAYS verwenden. */
+export const HERE_CACHE_DAYS = CACHE_DAYS;
 
 /** Bis zu diesem Gewicht gilt ein Wohnmobil als leicht (Führerschein B, keine Lkw-Verbote). */
 export const LIGHT_LIMIT_T = 3.5;
@@ -35,17 +44,21 @@ export interface RoutePoint { lat: number; lon: number; label: string }
 
 export interface RouteVariant { provider: RouteProviderId; weightT: number }
 
+export interface RouteLeg { km: number; minutes: number }
+
 export interface RouteResult extends RouteVariant {
   /** Linie als [lat, lon]. */
   coords: [number, number][];
   km: number;
   minutes: number;
+  /** Teilstrecken zwischen den Routenpunkten (Start → Ziel 1 → … → Nachtplatz). */
+  legs: RouteLeg[];
   warnings: string[];
   fingerprint: string;
   computedAt: string;
 }
 
-export interface RouteKeys { stadia?: string; here?: string }
+export interface RouteKeys { stadia?: string; here?: string; google?: string }
 
 type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) =>
   Promise<{ ok: boolean; status: number; json(): Promise<any>; text(): Promise<string> }>;
@@ -58,7 +71,7 @@ export function routeWeights(v: Vehicle): number[] {
 }
 
 export function routeVariants(v: Vehicle, providers: readonly RouteProviderId[] = ROUTE_PROVIDERS): RouteVariant[] {
-  return providers.flatMap((provider) => routeWeights(v).map((weightT) => ({ provider, weightT })));
+  return providers.flatMap((provider) => (NO_DIMENSIONS.includes(provider) ? [0] : routeWeights(v)).map((weightT) => ({ provider, weightT })));
 }
 
 /**
@@ -110,16 +123,19 @@ export async function computeRoute(o: {
 }): Promise<RouteResult> {
   if (o.points.length < 2) throw new Error("Für eine Route braucht die Etappe mindestens Start und Ziel (Nachtplätze oder Wegpunkte).");
   const f: Fetch = o.fetch ?? ((u, i) => fetch(u, i));
-  const r = o.provider === "stadia" ? await stadia(o.points, o.vehicle, o.weightT, o.keys.stadia, f) : await here(o.points, o.vehicle, o.weightT, o.keys.here, f);
+  const r = o.provider === "stadia" ? await stadia(o.points, o.vehicle, o.weightT, o.keys.stadia, f)
+    : o.provider === "here" ? await here(o.points, o.vehicle, o.weightT, o.keys.here, f)
+    : await google(o.points, o.keys.google, f);
   return {
     provider: o.provider, weightT: o.weightT, ...r,
     km: Math.round(r.km * 10) / 10, minutes: Math.round(r.minutes),
+    legs: r.legs.map((l) => ({ km: Math.round(l.km * 10) / 10, minutes: Math.round(l.minutes) })),
     fingerprint: routeFingerprint(o.points, o.vehicle, o.weightT),
     computedAt: (o.now?.() ?? new Date()).toISOString(),
   };
 }
 
-type Raw = { coords: [number, number][]; km: number; minutes: number; warnings: string[] };
+type Raw = { coords: [number, number][]; km: number; minutes: number; warnings: string[]; legs: RouteLeg[] };
 
 async function stadia(points: RoutePoint[], v: Vehicle, weightT: number, key: string | undefined, f: Fetch): Promise<Raw> {
   const d = vehicleDims(v);
@@ -143,12 +159,14 @@ async function stadia(points: RoutePoint[], v: Vehicle, weightT: number, key: st
   const trip = j.trip;
   if (!trip?.legs?.length) throw new Error(`Stadia Maps: keine Route gefunden${j.error ? ` (${j.error})` : ""}.`);
   const coords: [number, number][] = [];
+  const legs: RouteLeg[] = [];
   for (const leg of trip.legs) {
     const c = decodePolyline(leg.shape, 6);
     coords.push(...(coords.length ? c.slice(1) : c));
+    legs.push({ km: leg.summary?.length ?? 0, minutes: (leg.summary?.time ?? 0) / 60 });
   }
   const warnings = (trip.warnings ?? j.warnings ?? []).map((w: { text?: string; description?: string }) => w.text ?? w.description ?? String(w));
-  return { coords, km: trip.summary.length, minutes: trip.summary.time / 60, warnings };
+  return { coords, km: trip.summary.length, minutes: trip.summary.time / 60, warnings, legs };
 }
 
 async function here(points: RoutePoint[], v: Vehicle, weightT: number, key: string | undefined, f: Fetch): Promise<Raw> {
@@ -179,21 +197,52 @@ async function here(points: RoutePoint[], v: Vehicle, weightT: number, key: stri
   const coords: [number, number][] = [];
   let m = 0, s = 0;
   const warnings: string[] = [];
+  const legs: RouteLeg[] = [];
   for (const sec of route.sections ?? []) {
     const c = decodeFlexiblePolyline(sec.polyline);
     coords.push(...(coords.length ? c.slice(1) : c));
     m += sec.summary?.length ?? 0;
     s += sec.summary?.duration ?? 0;
+    legs.push({ km: (sec.summary?.length ?? 0) / 1000, minutes: (sec.summary?.duration ?? 0) / 60 });
     for (const n of sec.notices ?? []) if (n.title) warnings.push(n.title);
   }
-  return { coords, km: m / 1000, minutes: s / 60, warnings: [...new Set(warnings)] };
+  return { coords, km: m / 1000, minutes: s / 60, warnings: [...new Set(warnings)], legs };
+}
+
+/** Google Routes API: Pkw-Route ohne Fahrzeugmaße (nur zum Vergleich). */
+async function google(points: RoutePoint[], key: string | undefined, f: Fetch): Promise<Raw> {
+  if (!key) throw new Error("Google: kein API-Schlüssel hinterlegt (App: VITE_GOOGLE_MAPS_KEY mit freigeschalteter Routes API, MCP: TRIPPA_GOOGLE_KEY).");
+  const ll = (p: RoutePoint) => ({ location: { latLng: { latitude: p.lat, longitude: p.lon } } });
+  const body = {
+    origin: ll(points[0]!), destination: ll(points.at(-1)!), intermediates: points.slice(1, -1).map(ll),
+    travelMode: "DRIVE", routingPreference: "TRAFFIC_UNAWARE", languageCode: "de-DE", units: "METRIC",
+  };
+  const res = await f("https://routes.googleapis.com/directions/v2:computeRoutes", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json", "X-Goog-Api-Key": key,
+      "X-Goog-FieldMask": "routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.legs.distanceMeters,routes.legs.duration,routes.warnings",
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`Google: ${res.status} ${await errText(res)}`);
+  const j = await res.json();
+  const route = j.routes?.[0];
+  if (!route) throw new Error("Google: keine Route gefunden.");
+  const sec = (d?: string) => Number(String(d ?? "0s").replace(/s$/, "")) || 0;
+  return {
+    coords: decodePolyline(route.polyline?.encodedPolyline ?? "", 5),
+    km: (route.distanceMeters ?? 0) / 1000, minutes: sec(route.duration) / 60,
+    warnings: route.warnings ?? [],
+    legs: (route.legs ?? []).map((l: { distanceMeters?: number; duration?: string }) => ({ km: (l.distanceMeters ?? 0) / 1000, minutes: sec(l.duration) / 60 })),
+  };
 }
 
 async function errText(res: { text(): Promise<string> }): Promise<string> {
   const t = await res.text().catch(() => "");
   try {
     const j = JSON.parse(t);
-    return j.error ?? j.title ?? j.message ?? t.slice(0, 200);
+    return (typeof j.error === "object" ? j.error?.message : j.error) ?? j.title ?? j.message ?? t.slice(0, 200);
   } catch { return t.slice(0, 200); }
 }
 
@@ -202,12 +251,12 @@ export function toStageRoute(r: RouteResult): StageRoute {
   if (!PROVIDER_INFO[r.provider].storable) throw new Error(`${PROVIDER_INFO[r.provider].label}-Routen dürfen nicht dauerhaft gespeichert werden.`);
   return {
     provider: "stadia", weightT: r.weightT, polyline: encodePolyline(r.coords, 5), km: r.km, minutes: r.minutes,
-    fingerprint: r.fingerprint, computedAt: r.computedAt, warnings: r.warnings,
+    fingerprint: r.fingerprint, computedAt: r.computedAt, warnings: r.warnings, legs: r.legs,
   };
 }
 
 export function fromStageRoute(r: StageRoute): RouteResult {
-  return { ...r, coords: decodePolyline(r.polyline, 5) };
+  return { ...r, legs: r.legs ?? [], coords: decodePolyline(r.polyline, 5) };
 }
 
 /** Fahrzeit als „h:mm“ wie in den importierten Etappen. */

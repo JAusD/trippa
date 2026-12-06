@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PROVIDER_INFO, fmtDriveTime, type TripBundle } from "@trippa/shared/browser";
+import { PROVIDER_INFO, fmtDriveTime, routePoints, type TripBundle } from "@trippa/shared/browser";
 import { useDraggable } from "./drag";
 import { providerReady, type RoutesState } from "./routes";
 
@@ -58,6 +58,10 @@ function RouteToggle({ open, onOpen, progress }: { open: boolean; onOpen: (o: bo
 function RouteControls({ bundle, routes: r, selectedDay, canSave }: Props) {
   const st = selectedDay ? bundle.stages.find((s) => s.day === selectedDay) : undefined;
   const rows = st ? r.rows(st) : [];
+  // Teilstrecken: für die angeklickte Variante, sonst die erste sichtbare mit Ergebnis
+  const [detailKey, setDetailKey] = useState<string | null>(null);
+  const detail = rows.find((x) => x.style.key === detailKey && x.result) ?? rows.find((x) => r.shown.has(x.style.key) && x.result);
+  const labels = st ? routePoints(bundle, st).map((p) => p.label) : [];
   const toggle = (k: string) => { const n = new Set(r.shown); n.has(k) ? n.delete(k) : n.add(k); r.setShown(n); };
   const v = bundle.trip.vehicle;
 
@@ -69,7 +73,7 @@ function RouteControls({ bundle, routes: r, selectedDay, canSave }: Props) {
               return (
                 <button key={s.key} className={`chip route-chip${r.shown.has(s.key) ? " on" : ""}`} style={{ "--c": s.color } as React.CSSProperties}
                   onClick={() => toggle(s.key)}
-                  title={ready ? `${s.label}: Linie ein-/ausblenden` : `${s.label}: Schlüssel fehlt (VITE_HERE_KEY in app/.env.local)`}>
+                  title={ready ? `${s.label}: Linie ein-/ausblenden${s.weightT ? "" : " (Pkw-Route ohne Fahrzeugmaße, nur zum Vergleich)"}` : `${s.label}: Schlüssel fehlt (${s.provider === "google" ? "VITE_GOOGLE_MAPS_KEY mit Routes API" : "VITE_HERE_KEY"} in app/.env.local)`}>
                   <span className={`swatch${s.dashed ? " dashed" : ""}`} />{s.label}{!ready && " ⚠"}
                 </button>
               );
@@ -84,7 +88,7 @@ function RouteControls({ bundle, routes: r, selectedDay, canSave }: Props) {
           </div>
           <p className="route-hint">
             {de(v.heightM)} m hoch · {de(Math.max(v.lengthM, v.lengthWithRackM ?? 0))} m lang{v.widthM ? ` · ${de(v.widthM)} m breit` : ""}.
-            Gestrichelt: mit {de(Math.min(...r.styles.map((s) => s.weightT)))} t gerechnet.
+            Gestrichelt: mit {de(Math.min(...r.styles.filter((s) => s.weightT).map((s) => s.weightT)))} t gerechnet. Google rechnet als Pkw ohne Maße.
             {r.showDiffs && " Orange markiert: Abschnitte, die nur die leichte Route nimmt."}
           </p>
 
@@ -93,7 +97,8 @@ function RouteControls({ bundle, routes: r, selectedDay, canSave }: Props) {
               <thead><tr><th>Tag {st.day}</th><th>km</th><th>Fahrzeit</th><th /></tr></thead>
               <tbody>
                 {rows.map((row) => (
-                  <tr key={row.style.key} className={r.shown.has(row.style.key) ? "" : "off"}>
+                  <tr key={row.style.key} className={`${r.shown.has(row.style.key) ? "" : "off"}${detail?.style.key === row.style.key ? " detail" : ""}`}
+                    onClick={() => setDetailKey(row.style.key)} title="Klicken: Teilstrecken dieser Variante zeigen">
                     <td><span className={`swatch${row.style.dashed ? " dashed" : ""}`} style={{ "--c": row.style.color } as React.CSSProperties} />{row.style.label}</td>
                     <td>{row.result ? de(Math.round(row.result.km)) : "–"}</td>
                     <td>{row.result ? fmtDriveTime(row.result.minutes) : "–"}</td>
@@ -108,8 +113,41 @@ function RouteControls({ bundle, routes: r, selectedDay, canSave }: Props) {
                       })()}
                       {row.stale && <span className="warn-text" title="Start, Ziel, Sehenswürdigkeiten oder Fahrzeug haben sich geändert">veraltet</span>}
                       {!!row.result?.warnings.length && <span className="warn-text" title={row.result.warnings.join("\n")}> {row.result.warnings.length} Hinweis{row.result.warnings.length > 1 ? "e" : ""}</span>}
-                      {row.result && !PROVIDER_INFO[row.style.provider].storable && <span className="muted" title="HERE erlaubt nur 30 Tage Zwischenspeichern; die Route liegt nur in diesem Browser"> lokal</span>}
+                      {row.result && !PROVIDER_INFO[row.style.provider].storable && <span className="muted" title={`${PROVIDER_INFO[row.style.provider].label} erlaubt nur 30 Tage Zwischenspeichern; die Route liegt nur in diesem Browser`}> lokal</span>}
                     </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          {st && detail?.result && labels.length > 1 && (
+            <table className="route-table legs-table">
+              <thead><tr><th colSpan={3}>Teilstrecken · <span className={`swatch${detail.style.dashed ? " dashed" : ""}`} style={{ "--c": detail.style.color } as React.CSSProperties} />{detail.style.label}</th></tr></thead>
+              <tbody>
+                {detail.result.legs.length === labels.length - 1
+                  ? detail.result.legs.map((l, i) => (
+                    <tr key={i}>
+                      <td className="leg-name">{labels[i]} → {labels[i + 1]}</td>
+                      <td>{de(Math.round(l.km))}</td>
+                      <td>{fmtDriveTime(l.minutes)}</td>
+                    </tr>
+                  ))
+                  : <tr><td colSpan={3} className="muted">Teilstrecken nach erneutem Berechnen von Tag {st.day}.</td></tr>}
+              </tbody>
+            </table>
+          )}
+
+          {!st && r.totals.some((t) => t.n) && (
+            <table className="route-table">
+              <thead><tr><th>Reise gesamt</th><th>km</th><th>Fahrzeit</th><th>Etappen</th></tr></thead>
+              <tbody>
+                {r.totals.map((t) => (
+                  <tr key={t.style.key} className={r.shown.has(t.style.key) ? "" : "off"}>
+                    <td><span className={`swatch${t.style.dashed ? " dashed" : ""}`} style={{ "--c": t.style.color } as React.CSSProperties} />{t.style.label}</td>
+                    <td>{t.n ? de(Math.round(t.km)) : "–"}</td>
+                    <td>{t.n ? fmtDriveTime(t.minutes) : "–"}</td>
+                    <td className="route-state">{t.n}/{t.of}</td>
                   </tr>
                 ))}
               </tbody>
@@ -121,6 +159,7 @@ function RouteControls({ bundle, routes: r, selectedDay, canSave }: Props) {
             <button className={`btn small${st ? " ghost" : ""}`} disabled={!!r.progress}
               onClick={() => r.compute(bundle.stages)}>Alle Etappen berechnen</button>
           </div>
+          <p className="route-hint route-credit">Routing bereitgestellt von Stadia Maps (© OpenStreetMap), HERE und Google.</p>
           {!canSave && <p className="route-hint">Nicht angemeldet: Routen werden nur angezeigt, nicht gespeichert.</p>}
           {r.errors.length > 0 && (
             <div className="route-errors" onClick={r.clearErrors} title="Klicken zum Ausblenden">

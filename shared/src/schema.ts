@@ -48,6 +48,8 @@ export const StageRoute = z.object({
   fingerprint: z.string(),
   computedAt: z.string(),
   warnings: z.array(z.string()).default([]),
+  /** Teilstrecken zwischen den Routenpunkten (fehlt bei älteren Routen). */
+  legs: z.array(z.object({ km: z.number().nonnegative(), minutes: z.number().nonnegative() })).default([]),
 });
 
 /** Felder, die jeder gespeicherte Eintrag trägt (für Zusammenführen und Anzeige „wer hat was geändert“). */

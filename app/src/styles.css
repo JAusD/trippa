@@ -277,3 +277,11 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .route-section .chip:not(.on) { opacity: .7; }
 .route-section .route-actions .btn.small { font-size: 14px; padding: 4px 12px; }
 .route-controls .chips:first-child { margin-top: 6px; }
+
+.route-table tbody tr { cursor: default; }
+.route-table tr.detail td:first-child { font-weight: 600; }
+.route-table tr.detail { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.legs-table td.leg-name { white-space: normal; font-size: 13px; }
+.legs-table th { font-weight: 600; }
+.route-credit { font-size: 11.5px; opacity: .65; }
+.route-table tr[title] { cursor: pointer; }
