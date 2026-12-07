@@ -209,7 +209,7 @@ export function App() {
     if (await commit(ch)) {
       const st = (ch[0] as { item: import("@trippa/shared/browser").Stage }).item;
       // neue Etappe liegt außerhalb des gezeigten Abschnitts: zu ihrem Abschnitt wechseln
-      if (section && sectionOf(bundle.trip, st.day)?.id !== section.id) setSection(sectionOf(bundle.trip, st.day)?.id ?? null);
+      if (section && sectionOf(bundle.trip, st)?.id !== section.id) setSection(sectionOf(bundle.trip, st)?.id ?? null);
       setSelection({ kind: "stage", day: st.day });
       setDraft(stageDraft(st));
     }

@@ -1,5 +1,5 @@
 import {
-  defaultVehicle, planPoi, prefsText, sectionDayText, sectionOf, sectionsOf, setNight, setStageVehicle, stageVehicle,
+  dayInSection, defaultVehicle, planPoi, prefsText, sectionDayText, sectionOf, sectionsOf, setNight, setStageVehicle, stageVehicle,
   type Change, type Poi, type Stage, type Stay, type TripBundle, type TripSection,
 } from "@trippa/shared/browser";
 import { Editor, type Draft } from "./Editor";
@@ -136,11 +136,17 @@ function TabBtn({ t, cur, onTab, label, n }: { t: Tab; cur: Tab; onTab: (t: Tab)
 
 function DayList({ bundle, onSelect, onSection }: { bundle: TripBundle; onSelect: (s: Selection) => void; onSection?: (id: string | null) => void }) {
   /** In der Gesamtansicht: Überschrift vor der ersten Etappe jedes Abschnitts; ein Klick zeigt nur ihn. */
+  const hasSections = sectionsOf(bundle.trip).length > 0;
   const head = (st: Stage, i: number) => {
-    if (!onSection) return null;
-    const sec = sectionOf(bundle.trip, st.day);
-    const prev = i > 0 ? sectionOf(bundle.trip, bundle.stages[i - 1]!.day) : undefined;
-    if (!sec || sec.id === prev?.id) return null;
+    if (!onSection || !hasSections) return null;
+    const sec = sectionOf(bundle.trip, st);
+    const prev = i > 0 ? sectionOf(bundle.trip, bundle.stages[i - 1]!) : undefined;
+    if (i > 0 && sec?.id === prev?.id) return null;
+    if (!sec) {
+      return <li key={`ohne-${st.id}`} className="section-head none" title="Diese Tage liegen in keinem Abschnitt (Reisen & Fahrzeuge → Abschnitte)">
+        <span className="grow">Ohne Abschnitt</span>
+      </li>;
+    }
     return (
       <li key={`abschnitt-${sec.id}`} className="section-head" onClick={() => onSection(sec.id)} title="Nur diesen Abschnitt zeigen">
         <span className="grow">{sec.name}{sec.countries.length > 0 ? ` (${sec.countries.join(", ")})` : ""}</span>
@@ -158,7 +164,7 @@ function DayList({ bundle, onSelect, onSection }: { bundle: TripBundle; onSelect
             <div className="grow">
               <div className="title">{st.title}</div>
               <div className="meta">
-                {fmtDate(st.date)}{st.km != null ? ` · ${st.km} km` : ""}{st.driveTime ? ` · ${st.driveTime}` : ""}
+                {fmtDate(st.date)}{hasSections && dayInSection(bundle.trip, st) ? ` · Tag ${dayInSection(bundle.trip, st)!.n} im Abschnitt` : ""}{st.km != null ? ` · ${st.km} km` : ""}{st.driveTime ? ` · ${st.driveTime}` : ""}
                 {st.poiIds.length ? ` · ${st.poiIds.length} Ziele` : ""}{st.optional ? " · optional" : ""}
               </div>
               {stay && <div className="meta stay-line"><Icon name="tent" size={12} /> {stay.name}</div>}
@@ -248,7 +254,7 @@ function StageCard(p: Props & { stage: Stage; cats: Map<string, Cat>; types: Map
   const next = bundle.stages[idx + 1];
   return (
     <article className="card">
-      <CardHead edit={p.edit}>Tag {st.day} · {fmtDate(st.date)}{st.optional ? " · optional" : ""}</CardHead>
+      <CardHead edit={p.edit}>Tag {st.day}{(() => { const d = dayInSection(bundle.trip, st); return d ? ` (${d.section.name}: Tag ${d.n} von ${d.of})` : ""; })()} · {fmtDate(st.date)}{st.optional ? " · optional" : ""}</CardHead>
       <h2>{st.title}</h2>
       <div className="facts">
         {st.km != null && <span>{st.km} km</span>}

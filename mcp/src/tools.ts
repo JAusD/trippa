@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  AMENITY_ICONS, DogPolicy, Poi, Priority, Stage, Stay, Trip, Vehicle, VehicleProfile, defaultVehicle, newTrip, prefsText, stageVehicle, tripWith, sectionOf, sectionDayText, sectionsOf, sectionView, stageProviders, addSection, applyChanges,
+  AMENITY_ICONS, DogPolicy, Poi, Priority, Stage, Stay, Trip, Vehicle, VehicleProfile, defaultVehicle, newTrip, prefsText, stageVehicle, tripWith, sectionOf, sectionDayText, sectionsOf, sectionView, stageProviders, putSection, deleteSection, sectionIssues, dayInSection, applyChanges,
   NO_DIMENSIONS, PROVIDER_INFO, PinchCause, answerPinchCheck, googleMapsLink, osmLink, ROUTE_PROVIDERS, applyPatch, computeRoute, distanceKm, isStale, routePoints, routeWeights, slugify, storeRoute, toKml,
   type ItemKind, type RouteKeys, type RouteProviderId, type Store, type TripBundle,
 } from "@trippa/shared";
@@ -101,12 +101,13 @@ export const TOOLS = [
       return {
         trip: { id: b.trip.id, name: b.trip.name, startDate: b.trip.startDate, endDate: b.trip.endDate, note: b.trip.note },
         vehicles: b.trip.vehicles.map((v) => ({ ...v, default: v.id === defaultVehicle(b.trip).id || undefined, prefsText: prefsText(v.prefs) || undefined })),
-        sections: sectionsOf(b.trip).length ? sectionsOf(b.trip).map((x) => ({ ...x, days: sectionDayText(b, x.id) })) : undefined,
+        sections: sectionsOf(b.trip).length ? sectionsOf(b.trip).map((x) => ({ ...x, startDay: undefined, days: sectionDayText(b, x.id) })) : undefined,
+        sectionIssues: sectionIssues(b.trip).length ? sectionIssues(b.trip).map((i) => i.text) : undefined,
         poiCategories: b.trip.poiCategories.map((c) => c.key),
         stayTypes: b.trip.stayTypes.map((c) => c.key),
         counts: { stages: b.stages.length, pois: b.pois.length, stays: b.stays.length },
         stages: b.stages.map((s) => ({
-          day: s.day, date: s.date, title: s.title, section: sectionOf(b.trip, s.day)?.id, vehicleId: s.vehicleId, km: s.km, driveTime: s.driveTime, optional: s.optional || undefined,
+          day: s.day, date: s.date, title: s.title, section: sectionOf(b.trip, s)?.id, dayInSection: dayInSection(b.trip, s)?.n, vehicleId: s.vehicleId, km: s.km, driveTime: s.driveTime, optional: s.optional || undefined,
           stay: s.stayId ? { id: s.stayId, name: stay.get(s.stayId)?.name } : null,
           pois: s.poiIds.map((pid) => ({ id: pid, name: poi.get(pid)?.name, priority: poi.get(pid)?.priority })),
           routes: s.routes.length ? s.routes.map((r) => ({ provider: r.provider, weightT: r.weightT, km: r.km, minutes: r.minutes, stale: isStale(b, s, r) || undefined })) : undefined,
@@ -398,7 +399,7 @@ export const TOOLS = [
   def({
     name: "update_trip", title: "Reise ändern",
     description: "Ändert Reisedaten: Name, Zeitraum, Fahrzeugprofile (vehicles: vollständige Liste mit id, name, Maßen und prefs; defaultVehicleId = Standardprofil), Mitglieder, Standardkarte, Notiz, Abschnitte oder die Kategorienlisten (poiCategories, stayTypes; jeweils vollständige Liste angeben). " +
-      "sections (vollständige Liste): Abschnitte der Reise, z. B. je Land, mit id, name, startDay (erster Tag; reicht bis vor den nächsten Abschnitt), countries (ISO-Kürzel wie FR), optional map (Karte der App: google, google-sat, osm, hell, topo), routeProviders (stadia, here, google) und staySources (bevorzugte Quellen für Plätze; bei der Platzsuche in diesem Abschnitt beachten). " +
+      "Abschnitte besser mit set_section und delete_section pflegen (prüfen Überlappungen, erweitern den Reisezeitraum). sections (vollständige Liste) hat je Abschnitt id, name, startDate, endDate, countries (ISO-Kürzel wie FR), optional map (Karte der App: google, google-sat, osm, hell, topo), routeProviders (stadia, here, google) und staySources (bevorzugte Quellen für Plätze; bei der Platzsuche in diesem Abschnitt beachten). " +
       "Das Profil einer Etappe setzt update_stage mit vehicleId. prefs: highways bevorzugen|normal|meiden, unpaved meiden|normal|nutzen (Offroad), avoidTolls, avoidFerries. Das Feld vehicle ist veraltet und wird aus dem Standardprofil gesetzt.",
     input: { tripId, patch: Trip.omit(META).partial() },
     async run(ctx, { tripId: tid, patch }) {
@@ -416,29 +417,33 @@ export const TOOLS = [
   }),
 
   def({
-    name: "add_section", title: "Abschnitt anlegen",
-    description: "Legt einen Abschnitt der Reise an (z. B. ein Land, die Anreise oder die Rückreise). where=day: ab einem bestehenden Tag (startDay). " +
-      "where=before: days neue, leere Tage vor Tag 1 (Anreise); alle Tage rücken nach hinten, ihre Daten bleiben, der Reisebeginn rückt vor. " +
-      "where=after: days neue Tage nach dem letzten Tag (Rückreise), das Reiseende wird bei Bedarf verlängert. " +
-      "Hat die Reise noch keine Abschnitte, werden die übrigen Tage ein eigener Abschnitt (restName, Standard: Reisename ohne Jahr). Ändern oder löschen: update_trip mit sections.",
+    name: "set_section", title: "Abschnitt anlegen oder ändern",
+    description: "Legt einen Abschnitt der Reise an (ohne id) oder ändert ihn (mit id), z. B. Anreise, ein Land oder Rückreise. Ein Abschnitt ist ein Zeitraum startDate bis endDate (JJJJ-MM-TT); " +
+      "ob er vor oder nach anderen liegt, ergibt sich aus dem Datum, Etappen gehören über ihr Datum dazu. Abschnitte dürfen sich nicht überlappen. " +
+      "Reicht er über die Reise hinaus, wird der Reisezeitraum erweitert: Für neue Tage entstehen leere Etappen, und liegt er davor, rückt die Zählung „Tag der Reise“ nach hinten (Daten der Etappen bleiben). " +
+      "Die Antwort nennt Lücken (Tage ohne Abschnitt), die noch zu schließen sind.",
     input: {
-      tripId, name: z.string(), where: z.enum(["day", "before", "after"]),
-      startDay: z.number().int().positive().optional().describe("nur where=day"),
-      days: z.number().int().positive().max(60).optional().describe("nur before/after; Standard: Lücke zum Reisebeginn bzw. -ende, sonst 1"),
+      tripId, id: z.string().optional().describe("ID eines bestehenden Abschnitts (get_trip → sections)"),
+      name: z.string(), startDate: z.string(), endDate: z.string(),
       countries: z.array(z.string()).optional().describe("ISO-Kürzel, z. B. FR"),
-      map: z.string().optional(), routeProviders: z.array(z.enum(ROUTE_PROVIDERS)).optional(),
+      map: z.string().optional().describe("Karte der App: google, google-sat, osm, hell, topo"),
+      routeProviders: z.array(z.enum(ROUTE_PROVIDERS)).optional(),
       staySources: z.array(z.enum(["park4night", "ioverlander", "eigene", "andere"])).optional(),
-      restName: z.string().optional(),
+      note: z.string().optional(),
     },
     async run(ctx, { tripId: tid, ...f }) {
       const b = await bundle(ctx, tid);
-      const changes = addSection(b, f, ctx.actor);
-      for (const c of changes) {
-        if (c.op === "trip") await ctx.store.putTrip(c.trip);
-        else if (c.op === "put") await ctx.store.putItem(tid, c.kind, c.item as never);
-      }
-      const nb = applyChanges(b, changes);
-      return { sections: sectionsOf(nb.trip).map((x) => ({ id: x.id, name: x.name, days: sectionDayText(nb, x.id) })), startDate: nb.trip.startDate, endDate: nb.trip.endDate, stages: nb.stages.length };
+      return saveSectionChanges(ctx, b, putSection(b, f, ctx.actor));
+    },
+  }),
+
+  def({
+    name: "delete_section", title: "Abschnitt löschen",
+    description: "Löscht einen Abschnitt. Seine Etappen bleiben und liegen danach in keinem Abschnitt. Liegt er am Anfang oder Ende der Reise und sind seine Etappen leer, werden sie mit entfernt und der Reisezeitraum verkürzt.",
+    input: { tripId, id: z.string() },
+    async run(ctx, { tripId: tid, id }) {
+      const b = await bundle(ctx, tid);
+      return saveSectionChanges(ctx, b, deleteSection(b, id, ctx.actor));
     },
   }),
 
@@ -451,6 +456,20 @@ export const TOOLS = [
     },
   }),
 ];
+
+async function saveSectionChanges(ctx: Ctx, b: TripBundle, changes: ReturnType<typeof putSection>) {
+  for (const c of changes) {
+    if (c.op === "trip") await ctx.store.putTrip(c.trip);
+    else if (c.op === "put") await ctx.store.putItem(b.trip.id, c.kind, c.item as never);
+    else await ctx.store.deleteItem(b.trip.id, c.kind, c.id);
+  }
+  const nb = applyChanges(b, changes);
+  return {
+    startDate: nb.trip.startDate, endDate: nb.trip.endDate, stages: nb.stages.length,
+    sections: sectionsOf(nb.trip).map((x) => ({ id: x.id, name: x.name, startDate: x.startDate, endDate: x.endDate, days: sectionDayText(nb, x.id) })),
+    issues: sectionIssues(nb.trip).map((i) => i.text),
+  };
+}
 
 async function assertRefs(b: TripBundle, s: { stayId?: string | null; poiIds?: string[] | null; vehicleId?: string | null }) {
   if (s.vehicleId && !b.trip.vehicles.some((v) => v.id === s.vehicleId)) throw new Error(`Fahrzeug ${s.vehicleId} nicht gefunden. Profile: ${b.trip.vehicles.map((v) => v.id).join(", ")}.`);
