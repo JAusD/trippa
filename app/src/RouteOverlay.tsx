@@ -135,8 +135,8 @@ function RouteControls({ bundle, routes: r, selectedDay, canSave }: Props) {
             <table className="route-table legs-table">
               <thead><tr><th colSpan={3}>Teilstrecken · <span className={`swatch${detail.style.dashed ? " dashed" : ""}`} style={{ "--c": detail.style.color } as React.CSSProperties} />{detail.style.label}</th></tr></thead>
               <tbody>
-                {detail.result.legs.length === labels.length - 1
-                  ? detail.result.legs.map((l, i) => (
+                {(detail.result.legs ?? []).length === labels.length - 1
+                  ? (detail.result.legs ?? []).map((l, i) => (
                     <tr key={i}>
                       <td className="leg-name">{labels[i]} → {labels[i + 1]}</td>
                       <td>{de(Math.round(l.km))}</td>

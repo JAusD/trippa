@@ -29,6 +29,7 @@ export function PinchPanel({ bundle, routes: r, item, canSave }: Props) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     setNote(""); setErr(undefined);
@@ -42,7 +43,7 @@ export function PinchPanel({ bundle, routes: r, item, canSave }: Props) {
       .catch((e) => { if (!ctl.signal.aborted) setOsm(e instanceof Error ? e.message : String(e)); });
     return () => ctl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.id]);
+  }, [item.id, attempt]);
 
   const osmOk = typeof osm === "object" ? osm : undefined;
   const findings = osmOk?.findings ?? (c && !d ? c.osm : []);
@@ -78,7 +79,12 @@ export function PinchPanel({ bundle, routes: r, item, canSave }: Props) {
         <div className="pinch-block">
           <div className="pinch-label">OpenStreetMap vor Ort</div>
           {osm === undefined && <p className="muted">Prüfe Beschränkungen entlang des Abschnitts …</p>}
-          {typeof osm === "string" && <p className="warn-text">{osm}</p>}
+          {typeof osm === "string" && (
+            <>
+              <p className="warn-text">{osm}</p>
+              <button className="btn small ghost" onClick={() => setAttempt((a) => a + 1)}>Erneut prüfen</button>
+            </>
+          )}
           {osmOk && (
             <>
               {relevant.length > 0

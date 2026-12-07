@@ -8,6 +8,14 @@ import type { OsmFinding, PinchCheck, Vehicle } from "./schema.js";
  */
 
 export const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
+/** Öffentliche Overpass-Server in der Reihenfolge, in der sie gefragt werden (bei Überlastung der nächste). */
+export const OVERPASS_URLS = [
+  OVERPASS_URL,
+  "https://overpass.private.coffee/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+];
+/** Wartezeit je Server, bevor der nächste gefragt wird. */
+const OVERPASS_TIMEOUT_MS = 25000;
 /** Breite, mit der gerechnet wird, wenn das Fahrzeug keine hat (Wohnmobile meist 2,3 m). */
 const DEFAULT_WIDTH_M = 2.3;
 
@@ -145,15 +153,36 @@ export function assessTag(tag: string, raw: string, v: Vehicle, heavyT: number):
  * Prüft einen Abschnitt in OpenStreetMap: Gewichts-, Höhen-, Längen- und Breitenbeschränkungen, Lkw-Verbote
  * und die Straßennamen (für den Rechercheauftrag). Gesendet werden nur die Koordinaten des Abschnitts.
  */
-export async function checkOsm(o: { coords: [number, number][]; vehicle: Vehicle; heavyT: number; fetch?: Fetch; url?: string; now?: () => Date; signal?: AbortSignal }): Promise<OsmCheck> {
+export async function checkOsm(o: { coords: [number, number][]; vehicle: Vehicle; heavyT: number; fetch?: Fetch; url?: string; urls?: string[]; timeoutMs?: number; now?: () => Date; signal?: AbortSignal }): Promise<OsmCheck> {
   const f: Fetch = o.fetch ?? (globalThis.fetch as unknown as Fetch);
-  const res = await f(o.url ?? OVERPASS_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: "data=" + encodeURIComponent(overpassQuery(o.coords)),
-    signal: o.signal,
-  });
-  if (!res.ok) throw new Error(res.status === 429 ? "OpenStreetMap-Abfrage: zu viele Anfragen, bitte kurz warten" : `OpenStreetMap-Abfrage: Fehler ${res.status}`);
+  const urls = o.urls ?? (o.url ? [o.url] : OVERPASS_URLS);
+  const body = "data=" + encodeURIComponent(overpassQuery(o.coords));
+  let res: Awaited<ReturnType<Fetch>> | undefined;
+  let last = "", tried = 0;
+  for (const url of urls) {
+    tried++;
+    if (o.signal?.aborted) throw new Error("abgebrochen");
+    // eigener Abbruch je Server: Zeitlimit oder Abbruch von außen
+    const ctl = new AbortController();
+    const onAbort = () => ctl.abort();
+    o.signal?.addEventListener("abort", onAbort);
+    const timer = setTimeout(() => ctl.abort(), o.timeoutMs ?? OVERPASS_TIMEOUT_MS);
+    try {
+      const r = await f(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body, signal: ctl.signal });
+      if (r.ok) { res = r; break; }
+      last = r.status === 429 ? "zu viele Anfragen" : r.status >= 500 ? `Server überlastet (Fehler ${r.status})` : `Fehler ${r.status}`;
+      if (r.status < 500 && r.status !== 429) break; // Fehler in der Abfrage selbst: andere Server helfen nicht
+    } catch (e) {
+      if (o.signal?.aborted) throw e;
+      last = ctl.signal.aborted ? "keine Antwort (Zeitlimit)" : "keine Verbindung";
+    } finally {
+      clearTimeout(timer);
+      o.signal?.removeEventListener("abort", onAbort);
+    }
+  }
+  if (!res) {
+    throw new Error(`OpenStreetMap-Prüfung gerade nicht möglich: ${last}${tried > 1 ? ` bei allen ${tried} Servern` : ""}. Das liegt an den öffentlichen OSM-Servern, nicht an trippa. Bitte in ein bis zwei Minuten erneut versuchen.`);
+  }
   const j = await res.json() as { elements?: { type: string; id: number; tags?: Record<string, string> }[] };
   const re = new RegExp(RESTRICTION_KEYS);
   const findings: OsmFinding[] = [];

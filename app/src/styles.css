@@ -294,11 +294,19 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .route-table tr[title] { cursor: pointer; }
 
 /* Engstelle: OSM-Befund und Recherche */
-.pinch-panel { border: 2px solid #ff8c00; border-radius: 8px; padding: 8px 10px; margin: 6px 0 10px; background: #fff8f0; font-size: 14px; line-height: 1.4; }
+.pinch-panel { border: 2px solid #ff8c00; border-radius: 8px; padding: 8px 10px; margin: 6px 0 10px; background: #fff; color: #1a1a1a; font-size: 14px; line-height: 1.4; color-scheme: light; }
+/* feste helle Farben, auch im dunklen Modus (wie der Hinweis in der Karte) */
+.pinch-panel .muted, .pinch-panel .route-hint, .pinch-panel .pinch-more summary { color: #4a4a4a; }
+.pinch-panel .warn-text { color: #a33a00; }
+.pinch-panel a { color: #1c5fa8; }
+.pinch-panel .pinch-note { background: #fff; color: #1a1a1a; border: 1px solid #b9b2a2; border-radius: 4px; padding: 4px 6px; }
+.pinch-panel .pinch-note::placeholder { color: #777; }
+.pinch-panel .btn.ghost { color: #1a1a1a; border-color: #b9b2a2; background: #fff; }
+.pinch-panel .btn.ghost:hover { background: #f1ede4; }
 .pinch-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pinch-head .x { border: 0; background: none; font-size: 20px; line-height: 1; cursor: pointer; color: #666; padding: 0 2px; }
 .pinch-sub { margin: 4px 0 6px; }
-.pinch-block { border-top: 1px solid #f0d9bf; padding-top: 6px; margin-top: 6px; }
+.pinch-block { border-top: 1px solid #e6dccb; padding-top: 6px; margin-top: 6px; }
 .pinch-block p { margin: 3px 0; }
 .pinch-label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; color: #8a5a00; margin-bottom: 2px; }
 .pinch-list { margin: 2px 0 4px; padding-left: 16px; }
@@ -317,8 +325,9 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .pinch-table td:first-child { white-space: normal; }
 
 /* Fehleranzeige statt leerer Seite */
-.error-box.page { max-width: 640px; margin: 60px auto; padding: 20px 24px; background: #fff; border: 2px solid var(--route, #c8102e); border-radius: 10px; font-family: var(--body); }
+.error-box.page { max-width: 640px; margin: 60px auto; padding: 20px 24px; background: #fff; color: #1a1a1a; color-scheme: light; border: 2px solid var(--route, #c8102e); border-radius: 10px; font-family: var(--body); }
 .error-box.page .error-msg { font-family: monospace; background: #fbe3e3; padding: 6px 8px; border-radius: 4px; }
-.error-box.page pre { max-height: 260px; overflow: auto; font-size: 12px; background: #f5f5f5; padding: 8px; white-space: pre-wrap; }
-.error-box.inline { border: 1px solid #c8102e; background: #fbe3e3; border-radius: 6px; padding: 6px 8px; margin: 6px 0; font-size: 13px; }
+.error-box.page pre { max-height: 260px; overflow: auto; font-size: 12px; background: #f5f5f5; color: #1a1a1a; padding: 8px; white-space: pre-wrap; }
+.error-box.inline { border: 1px solid #c8102e; background: #fff; color: #5a0b14; border-radius: 6px; padding: 6px 8px; margin: 6px 0; font-size: 13px; color-scheme: light; }
+.error-box.inline .btn { color: #1a1a1a; background: #fff; border-color: #b9b2a2; }
 .error-box.inline p { margin: 3px 0; font-family: monospace; }
