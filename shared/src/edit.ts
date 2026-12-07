@@ -1,6 +1,6 @@
 import { applyPatch, normalizeTrip } from "./store.js";
 import {
-  Pet, PinchCheck, Poi, Stage, Stay, Trip, TripSection, TripTask, VehicleProfile, DEFAULT_ROUTE_PREFS, slugify,
+  Country, CountryRequest, Pet, PinchCheck, Poi, Stage, Stay, Trip, TripSection, TripTask, VehicleProfile, DEFAULT_ROUTE_PREFS, slugify,
   type ItemKind, type ItemOf, type OsmFinding, type TripBundle,
 } from "./schema.js";
 import { DEFAULT_POI_CATEGORIES, DEFAULT_STAY_TYPES } from "./categories.js";
@@ -206,6 +206,8 @@ export function newTrip(f: { name: string; startDate: string; endDate: string; n
     poiCategories: tpl?.poiCategories ?? DEFAULT_POI_CATEGORIES, stayTypes: tpl?.stayTypes ?? DEFAULT_STAY_TYPES,
     vehicles: tpl?.vehicles ?? [], defaultVehicleId: tpl?.defaultVehicleId,
     pets: tpl?.pets ?? [],
+    // Recherchierte Landesinfos gelten auch für die neue Reise
+    countryInfo: tpl?.countryInfo ?? [],
   };
   return tripWith(base as Trip, {}, by);
 }
@@ -430,6 +432,42 @@ export function removeTripCountry(b: TripBundle, id: string, by: string, derived
   const { add, hide } = t.countryChoice;
   const nextHide = !derived || hide.includes(iso) ? hide : [...hide, iso];
   return { op: "trip", trip: tripWith(t, { countryChoice: { add: add.filter((x) => x !== iso), hide: nextHide } }, by) };
+}
+
+/** Recherche einer Landesinfo bei Claude anfragen (auch für ein Land, das schon Hinweise hat). */
+export function requestCountryResearch(b: TripBundle, id: string, note: string | undefined, by: string): Change {
+  const t = normalizeTrip(b.trip);
+  const iso = id.trim().toLowerCase();
+  const req = CountryRequest.parse({ country: iso, note: note?.trim() || undefined, requestedAt: now(), requestedBy: by });
+  return { op: "trip", trip: tripWith(t, { countryRequests: [...t.countryRequests.filter((r) => r.country !== iso), req] }, by) };
+}
+
+/** Rechercheauftrag zurückziehen. */
+export function dropCountryRequest(b: TripBundle, id: string, by: string): Change {
+  const t = normalizeTrip(b.trip);
+  return { op: "trip", trip: tripWith(t, { countryRequests: t.countryRequests.filter((r) => r.country !== id) }, by) };
+}
+
+/**
+ * Recherchierte Landesinfo speichern (MCP: save_country_info). Ersetzt den bisherigen Stand dieses Landes in der Reise,
+ * erledigt den Auftrag. Jeder Hinweis braucht Quelle und Prüfdatum (Schema).
+ */
+export function saveCountryInfo(b: TripBundle, c: unknown, by: string): Change {
+  const t = normalizeTrip(b.trip);
+  const country = Country.parse(c);
+  const ids = new Set<string>();
+  for (const n of country.notes) {
+    if (ids.has(n.id)) throw new Error(`Hinweis-ID ${n.id} kommt doppelt vor.`);
+    ids.add(n.id);
+  }
+  if (!country.notes.length) throw new Error("Eine Landesinfo braucht mindestens einen Hinweis.");
+  return {
+    op: "trip",
+    trip: tripWith(t, {
+      countryInfo: [...t.countryInfo.filter((x) => x.id !== country.id), country].sort((a, z) => a.id.localeCompare(z.id)),
+      countryRequests: t.countryRequests.filter((r) => r.country !== country.id),
+    }, by),
+  };
 }
 
 // ---------- Haustiere ----------

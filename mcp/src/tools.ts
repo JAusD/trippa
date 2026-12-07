@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   AMENITY_ICONS, DogPolicy, Poi, Priority, Stage, Stay, Trip, Vehicle, VehicleProfile, defaultVehicle, newTrip, prefsText, stageVehicle, tripWith, sectionOf, sectionDayText, sectionsOf, sectionView, stageProviders, putSection, deleteSection, sectionIssues, dayInSection, applyChanges,
   NO_DIMENSIONS, PROVIDER_INFO, PinchCause, answerPinchCheck, googleMapsLink, osmLink, ROUTE_PROVIDERS, applyPatch, computeRoute, distanceKm, isStale, routePoints, routeWeights, slugify, storeRoute, toKml,
+  COUNTRY_RESEARCH_GUIDE, Country, chosenCountries, loadCoder, normalizeTrip, researchContext, researchState, saveCountryInfo, tripCountries,
   type ItemKind, type RouteKeys, type RouteProviderId, type Store, type TripBundle,
 } from "@trippa/shared";
 
@@ -354,6 +355,42 @@ export const TOOLS = [
       if (ch.op === "put") await ctx.store.putItem(tid, "stages", ch.item as Stage);
       const st = (ch as { item: Stage }).item;
       return st.pinchChecks.find((c) => c.id === checkId);
+    },
+  }),
+
+  def({
+    name: "list_country_research", title: "Landesinfo-Recherche auflisten", readOnly: true,
+    description: "Zeigt die Länder einer Reise (aus Route, Orten, Abschnitten und Auswahl in der App) mit dem Stand ihrer Landesinfo: " +
+      "fehlt, angefragt (mit Frage), veraltet, faellig, aktuell. Dazu Fahrzeug, Haustiere und Reisemonate sowie die Anleitung (guide). " +
+      "Länder mit fehlt, angefragt oder veraltet recherchieren und mit save_country_info speichern. Mit all=true auch aktuelle Länder.",
+    input: { tripId, all: z.boolean().default(false) },
+    async run(ctx, { tripId: tid, all }) {
+      const b = await bundle(ctx, tid);
+      const trip = normalizeTrip(b.trip);
+      const countries = chosenCountries(tripCountries(await loadCoder(), b), trip);
+      const items = researchState(trip, countries);
+      const open = items.filter((i) => all || ["fehlt", "angefragt", "veraltet"].includes(i.state));
+      return {
+        ...researchContext(trip),
+        countries: open,
+        others: all ? undefined : items.filter((i) => !open.includes(i)).map((i) => `${i.country} (${i.state})`),
+        guide: COUNTRY_RESEARCH_GUIDE,
+        hint: open.length ? undefined : "Alle Länder der Reise haben eine aktuelle Landesinfo.",
+      };
+    },
+  }),
+
+  def({
+    name: "save_country_info", title: "Landesinfo speichern",
+    description: "Speichert die recherchierte Landesinfo eines Landes in der Reise (ersetzt den bisherigen Recherchestand dieses Landes, die mitgelieferten Hinweise bleiben) " +
+      "und erledigt einen offenen Auftrag. Aufbau: id (ISO-Kürzel klein), name (deutsch), regions [{id, name}], basics {drivingSide, currency, emergency}, " +
+      "notes [{id, topic, region?, title, text, appliesTo?, breeds?, validUntil?, todo?, sources [{label, url}], checkedAt, checkedBy, verified}]. Regeln siehe guide von list_country_research.",
+    input: { tripId, country: Country },
+    async run(ctx, { tripId: tid, country }) {
+      const b = await bundle(ctx, tid);
+      const ch = saveCountryInfo(b, country, ctx.actor);
+      if (ch.op === "trip") await ctx.store.putTrip(ch.trip);
+      return { saved: country.id, notes: country.notes.length, topics: [...new Set(country.notes.map((n) => n.topic))] };
     },
   }),
 

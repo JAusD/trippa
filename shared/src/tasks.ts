@@ -1,5 +1,6 @@
-import { COUNTRIES } from "./country-data.js";
-import { noteMatches, type CountryNote, type NoteFilter } from "./countries.js";
+import { countryFor } from "./country-data.js";
+import { noteMatches, type NoteFilter } from "./countries.js";
+import type { CountryNote } from "./schema.js";
 import { tripMonths, type TripCountry } from "./country-geo.js";
 import { tripPets } from "./edit.js";
 import { defaultVehicle } from "./routing.js";
@@ -37,12 +38,12 @@ function inRegions(n: CountryNote, tc: TripCountry): boolean {
 /**
  * Alle Aufgaben der Reise: gespeicherte und vorgeschlagene, offene zuerst, dann „vorher“ vor „unterwegs“.
  */
-export function tripTasks(trip: Pick<Trip, "tasks">, countries: TripCountry[], filter?: NoteFilter): TaskItem[] {
+export function tripTasks(trip: Pick<Trip, "tasks"> & { countryInfo?: Trip["countryInfo"] }, countries: TripCountry[], filter?: NoteFilter): TaskItem[] {
   const stored = new Map((trip.tasks ?? []).map((t) => [t.id, t]));
   const out: TaskItem[] = [];
   const seen = new Set<string>();
   for (const tc of countries) {
-    const c = COUNTRIES[tc.id];
+    const c = countryFor(tc.id, trip);
     if (!c) continue;
     for (const n of c.notes) {
       if (!n.todo || !noteMatches(n, filter) || !inRegions(n, tc)) continue;
@@ -55,7 +56,7 @@ export function tripTasks(trip: Pick<Trip, "tasks">, countries: TripCountry[], f
   }
   for (const t of trip.tasks ?? []) {
     if (seen.has(t.id)) continue;
-    const c = t.source ? COUNTRIES[t.source.country] : undefined;
+    const c = t.source ? countryFor(t.source.country, trip) : undefined;
     out.push({ task: t, note: c?.notes.find((n) => n.id === t.source?.noteId), countryName: c?.name, suggested: false });
   }
   const rank = (i: TaskItem) => (i.task.status === "offen" ? 0 : 1) * 2 + (i.task.when === "vorher" ? 0 : 1);

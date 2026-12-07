@@ -107,3 +107,35 @@ test("Fahrzeugprofile über MCP: altes vehicle-Format, Profile, Etappe, Route", 
   assert.deepEqual(sent.map((s) => s.costing_options.truck.weight), [3.5, 3.2].sort((a, b) => b - a));
   assert.equal(sent[0].costing_options.truck.use_tracks, 1);
 });
+
+test("Landesinfo-Recherche: offene Länder auflisten und Ergebnis speichern", async () => {
+  await call("create_trip", { name: "Italien 2028", startDate: "2028-09-01", endDate: "2028-09-20" });
+  // POI in Italien und in Frankreich (Frankreich hat mitgelieferte Hinweise)
+  await call("add_poi", { tripId: "italien-2028", name: "Florenz", lat: 43.77, lon: 11.25, categories: ["Stadt"], priority: "Must" }).catch(async () => {
+    const t = await call("get_trip", { tripId: "italien-2028" });
+    await call("add_poi", { tripId: "italien-2028", name: "Florenz", lat: 43.77, lon: 11.25, categories: [t.poiCategories[0]], priority: "Must" });
+  });
+  const before = await call("list_country_research", { tripId: "italien-2028" });
+  assert.deepEqual(before.countries.map((c: any) => [c.country, c.state]), [["it", "fehlt"]]);
+  assert.match(before.guide, /haustiere/);
+  assert.match(before.guide, /wohnmobil/);
+  assert.ok(before.pets, "Haustiere im Rahmen");
+
+  const country = {
+    id: "it", name: "Italien", regions: [], basics: { drivingSide: "rechts", currency: "EUR", emergency: "112" },
+    notes: [{
+      id: "it-ztl", topic: "umweltzonen", title: "ZTL", text: "Zufahrtsbeschränkte Zonen in Altstädten, Kontrolle per Kamera.",
+      todo: { text: "ZTL der Zielorte prüfen", when: "vorher" },
+      sources: [{ label: "Beispielquelle", url: "https://example.org/ztl" }], checkedAt: "2026-12-07", checkedBy: "claude-recherche", verified: "web",
+    }],
+  };
+  const bad = { ...country, notes: [{ ...country.notes[0], sources: [] }] };
+  await assert.rejects(call("save_country_info", { tripId: "italien-2028", country: bad }), /Quelle/);
+  const saved = await call("save_country_info", { tripId: "italien-2028", country });
+  assert.equal(saved.notes, 1);
+  const after = await call("list_country_research", { tripId: "italien-2028" });
+  assert.deepEqual(after.countries, []);
+  const all = await call("list_country_research", { tripId: "italien-2028", all: true });
+  assert.equal(all.countries[0].state, "aktuell");
+  assert.deepEqual(all.countries[0].existingNoteIds, ["it-ztl"]);
+});

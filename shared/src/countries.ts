@@ -1,19 +1,6 @@
-import { z } from "zod";
-import { Link, Verified } from "./schema.js";
+import { COUNTRY_TOPICS, type Advisory, type Country, type CountryNote, type CountryTopic, type PetSpecies } from "./schema.js";
 
-export const PetSpecies = z.enum(["hund", "katze"]);
-export type PetSpecies = z.infer<typeof PetSpecies>;
 export const SPECIES_LABEL: Record<PetSpecies, string> = { hund: "Hund", katze: "Katze" };
-
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum als JJJJ-MM-TT");
-
-/** Kapitel einer Landesinfo, in dieser Reihenfolge angezeigt. */
-export const COUNTRY_TOPICS = [
-  "sicherheit", "notfall", "einreise", "verkehr", "umweltzonen",
-  "maut", "faehren", "nahverkehr", "wohnmobil", "haustiere", "alltag", "gesundheit",
-] as const;
-export const CountryTopic = z.enum(COUNTRY_TOPICS);
-export type CountryTopic = (typeof COUNTRY_TOPICS)[number];
 
 export const TOPIC_LABEL: Record<CountryTopic, string> = {
   sicherheit: "Sicherheit",
@@ -35,74 +22,6 @@ export const TOPIC_MONTHS: Record<CountryTopic, number> = {
   sicherheit: 1, notfall: 12, einreise: 3, verkehr: 12, umweltzonen: 3,
   maut: 6, faehren: 6, nahverkehr: 12, wohnmobil: 12, haustiere: 3, alltag: 12, gesundheit: 12,
 };
-
-/** Ein einzelner Hinweis zu einem Land. Ohne Quelle gibt es keinen Hinweis. */
-export const CountryNote = z.object({
-  id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "nur Kleinbuchstaben, Ziffern und Bindestriche"),
-  topic: CountryTopic,
-  /** Teilgebiet (z. B. "sct"); fehlt = gilt im ganzen Land. */
-  region: z.string().optional(),
-  title: z.string().min(1),
-  text: z.string().min(1),
-  /** Gilt nur für bestimmte Reisen; fehlende Angabe heißt „gilt immer“. */
-  appliesTo: z.object({
-    /** Nur ab diesem zulässigen Gesamtgewicht (t). */
-    overWeightT: z.number().positive().optional(),
-    /** Nur mit Hund an Bord. */
-    dog: z.boolean().optional(),
-    /** Nur mit einem Tier dieser Arten an Bord (z. B. ["hund", "katze"]). */
-    species: z.array(PetSpecies).min(1).optional(),
-    /** Nur mit einem Tier über diesem Gewicht (kg); Tiere ohne Gewichtsangabe zählen mit. */
-    petOverKg: z.number().positive().optional(),
-    /** Nur in diesen Monaten (1–12), z. B. Winterreifen. */
-    months: z.array(z.number().int().min(1).max(12)).optional(),
-  }).optional(),
-  validUntil: isoDate.optional(),
-  /**
-   * Rassen bzw. Typen, die der Hinweis besonders betrifft (Kleinbuchstaben, Teilwort genügt). Gefiltert wird danach
-   * nicht, weil Behörden oft nach Aussehen entscheiden; die App markiert aber Tiere, deren Rasse passt.
-   */
-  breeds: z.array(z.string().min(2)).optional(),
-  /** Hinweis mit Aufgabe (z. B. „ETA beantragen“): erscheint abhakbar und in der Aufgabenliste der Reise. */
-  todo: z.object({
-    text: z.string().min(1),
-    when: z.enum(["vorher", "unterwegs"]).default("vorher"),
-  }).optional(),
-  sources: z.array(Link).min(1, "mindestens eine Quelle"),
-  checkedAt: isoDate,
-  checkedBy: z.string().min(1),
-  verified: Verified.default("web"),
-  /** Prüffrist in Monaten; ohne Angabe gilt die Frist des Kapitels. */
-  reviewMonths: z.number().int().positive().optional(),
-});
-export type CountryNote = z.infer<typeof CountryNote>;
-
-/** Warnstatus aus einer amtlichen Quelle (Auswärtiges Amt, FCDO). */
-export const Advisory = z.object({
-  provider: z.enum(["aa", "fcdo"]),
-  level: z.enum(["keine", "teilwarnung", "warnung", "situation", "unbekannt"]),
-  /** Stand der Quelle (ISO-Zeit), soweit sie ihn nennt. */
-  sourceUpdatedAt: z.string().optional(),
-  fetchedAt: z.string(),
-  url: z.url(),
-  /** Kurzer Änderungshinweis der Quelle (FCDO `change_description`). */
-  summary: z.string().optional(),
-});
-export type Advisory = z.infer<typeof Advisory>;
-
-export const Country = z.object({
-  /** ISO-3166-1-Alpha-2 in Kleinbuchstaben, z. B. "gb". */
-  id: z.string().regex(/^[a-z]{2}$/),
-  name: z.string().min(1),
-  regions: z.array(z.object({ id: z.string().min(1), name: z.string().min(1) })).default([]),
-  basics: z.object({
-    drivingSide: z.enum(["links", "rechts"]).optional(),
-    currency: z.string().optional(),
-    emergency: z.string().optional(),
-  }).default({}),
-  notes: z.array(CountryNote).default([]),
-});
-export type Country = z.infer<typeof Country>;
 
 /** Zustand eines Hinweises: grün aktuell, gelb Prüfung fällig, rot veraltet. */
 export type NoteStatus = "aktuell" | "faellig" | "veraltet";

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  COUNTRIES, fetchAdvisories, loadCoder, tripCountries, tripMonths,
+  EUROPE, countryName, fetchAdvisories, loadCoder, tripCountries, tripMonths,
   type Advisory, type TripBundle, type TripCountry,
 } from "@trippa/shared/browser";
 import { dataMode } from "./data";
@@ -103,16 +103,15 @@ export function useTripCountries(bundle: TripBundle | null): { countries: TripCo
 }
 
 /**
- * Länder für die Liste: mit offener Reise nur deren Länder (soweit Trippa Hinweise hat), ohne Reise alle.
- * `others` sind die übrigen bekannten Länder, zum Hinzufügen.
+ * Länder für die Liste: mit offener Reise alle Länder der Reise (auch ohne Landesinfo), ohne Reise ganz Europa.
+ * `others` sind die übrigen Länder Europas, zum Hinzufügen.
  */
 export function useCountryList(trip: TripCountry[], withTrip: boolean): { list: { id: string; trip?: TripCountry }[]; others: string[] } {
   return useMemo(() => {
-    const inTrip = trip.filter((t) => COUNTRIES[t.id]);
-    const rest = Object.keys(COUNTRIES).filter((id) => !inTrip.some((t) => t.id === id))
-      .sort((a, b) => COUNTRIES[a]!.name.localeCompare(COUNTRIES[b]!.name, "de"));
+    const rest = EUROPE.filter((id) => !trip.some((t) => t.id === id))
+      .sort((a, b) => countryName(a).localeCompare(countryName(b), "de"));
     return withTrip
-      ? { list: inTrip.map((t) => ({ id: t.id, trip: t })), others: rest }
+      ? { list: trip.map((t) => ({ id: t.id, trip: t })), others: rest }
       : { list: rest.map((id) => ({ id })), others: [] };
   }, [trip, withTrip]);
 }

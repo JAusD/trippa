@@ -387,6 +387,14 @@ button.vehicle:hover { border-style: solid; }
 .lamp.aktuell { background: var(--stay); }
 .lamp.faellig { background: var(--warn); }
 .lamp.veraltet { background: var(--route); }
+.lamp.leer { background: transparent; border: 1.5px solid var(--ink-2); }
+.research-box { text-align: left; border: 1px dashed var(--line); border-radius: 8px; padding: 10px 14px; margin: 14px 0; display: grid; gap: 8px; background: var(--card); }
+.research-box.empty { border: 1.5px solid var(--sea); }
+.research-box p { margin: 0; }
+.research-sub { color: var(--ink-2); font-size: 13px; }
+.research-ask { display: grid; gap: 6px; grid-template-columns: 1fr auto auto; align-items: start; }
+.research-ask textarea { font: inherit; }
+.research-copy { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .country-page { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .country-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
 .country-head h2 { font-family: var(--head); margin: 0; font-size: 26px; }
