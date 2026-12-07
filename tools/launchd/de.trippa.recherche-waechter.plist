@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Vorlage für den Recherche-Wächter als Hintergrunddienst auf dem Mac.
+  Alle Stellen mit ÄNDERN anpassen, dann nach ~/Library/LaunchAgents/ kopieren (Anleitung: docs/recherche-waechter.md).
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>de.trippa.recherche-waechter</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <!-- ÄNDERN: Ausgabe von `which node` -->
+    <string>/opt/homebrew/bin/node</string>
+    <!-- ÄNDERN: Pfad zum trippa-Ordner -->
+    <string>/Users/DEINNAME/trippa/tools/dist/research-watcher.js</string>
+  </array>
+
+  <!-- ÄNDERN: Pfad zum trippa-Ordner -->
+  <key>WorkingDirectory</key>
+  <string>/Users/DEINNAME/trippa</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- ÄNDERN: Firebase-Dienstkonto (dieselbe Datei wie für den MCP-Server) -->
+    <key>TRIPPA_SERVICE_ACCOUNT</key>
+    <string>/Users/DEINNAME/.config/trippa/service-account.json</string>
+    <!-- ÄNDERN: Ausgabe von `which claude` -->
+    <key>TRIPPA_CLAUDE_BIN</key>
+    <string>/Users/DEINNAME/.local/bin/claude</string>
+    <!-- launchd startet mit sehr kurzem PATH; Ordner von node und claude hier aufnehmen -->
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/Users/DEINNAME/.local/bin</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <!-- nach einem Absturz höchstens alle 60 s neu starten -->
+  <key>ThrottleInterval</key>
+  <integer>60</integer>
+
+  <!-- ÄNDERN: Protokoll (in der App „Konsole“ unter Protokollberichte zu sehen) -->
+  <key>StandardOutPath</key>
+  <string>/Users/DEINNAME/Library/Logs/trippa-waechter.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/DEINNAME/Library/Logs/trippa-waechter.log</string>
+</dict>
+</plist>

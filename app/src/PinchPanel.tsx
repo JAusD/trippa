@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { PROVIDER_INFO, checkOsm, stageVehicle, googleMapsLink, osmLink, sectionPoints, type OsmCheck, type PinchCause, type TripBundle } from "@trippa/shared/browser";
+import { PROVIDER_INFO, checkOsm, pinchResearchAsk, stageVehicle, googleMapsLink, osmLink, sectionPoints, type OsmCheck, type PinchCause, type TripBundle } from "@trippa/shared/browser";
 import type { PinchItem, RoutesState } from "./routes";
 
 const de = (n: number) => n.toLocaleString("de-DE");
@@ -10,11 +10,6 @@ const CAUSE: Record<PinchCause, string> = {
 const RELEVANT = { ja: "betrifft euer Fahrzeug", nein: "betrifft euer Fahrzeug nicht", unklar: "ob es euch betrifft, ist unklar" } as const;
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("de-DE", { day: "numeric", month: "short", year: "numeric" });
 
-/** Satz zum Einfügen in Claude Desktop (gleichbedeutend mit der MCP-Vorlage „Engstellen recherchieren“). */
-const claudeAsk = (tripId: string) =>
-  `Erledige mit dem trippa-MCP-Server die offenen Engstellen-Recherchen der Reise ${tripId}: list_pinch_checks (status offen), ` +
-  "für jeden Auftrag per Websuche die Ursache klären (Brücken, Gewichts-/Höhen-/Längenbeschränkungen, Lkw-Verbote, Baustellen, Sperrungen) " +
-  "und das Ergebnis mit answer_pinch_check eintragen, mit Quellen.";
 
 /** OSM-Befunde dieser Sitzung (je Engstelle nur eine Abfrage). */
 const osmCache = new Map<string, OsmCheck | string>();
@@ -123,10 +118,10 @@ export function PinchPanel({ bundle, routes: r, item, canSave }: Props) {
           <>
             <p><span className="badge open">offen</span> seit {fmtDate(c.requestedAt)} ({c.requestedBy}){c.note ? `: „${c.note}“` : ""}</p>
             <p className="route-hint">
-              Claude erledigt den Auftrag, sobald du es in Claude Desktop (mit dem trippa-MCP-Server) anstößt:
-              über „+“ → trippa → „Engstellen recherchieren“ oder mit dem kopierten Satz. Das Ergebnis erscheint dann hier.
+              Läuft der Recherche-Wächter, erledigt Claude den Auftrag von selbst, meist innerhalb weniger Minuten.
+              Sonst in Claude Desktop anstoßen: „+“ → trippa → „Engstellen recherchieren“ oder mit dem kopierten Satz. Das Ergebnis erscheint dann hier.
             </p>
-            <button className="btn small ghost" onClick={() => { void navigator.clipboard?.writeText(claudeAsk(bundle.trip.id)); setCopied(true); }}>
+            <button className="btn small ghost" onClick={() => { void navigator.clipboard?.writeText(pinchResearchAsk(bundle.trip.id)); setCopied(true); }}>
               {copied ? "Kopiert ✓" : "Auftrag für Claude kopieren"}
             </button>
           </>

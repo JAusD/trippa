@@ -1,8 +1,9 @@
 import { applicationDefault, cert, getApps, initializeApp, type App } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { readFileSync } from "node:fs";
-import { normalizeBundle, normalizeTrip, type Store } from "./store.js";
+import { normalizeBundle, normalizeStage, normalizeTrip, type Store } from "./store.js";
 import { ITEM_KINDS, type ItemKind, type ItemOf, type Stage, type Trip, type TripBundle } from "./schema.js";
+import type { ResearchSnapshot } from "./research-jobs.js";
 
 /**
  * Firestore-Struktur:
@@ -79,6 +80,38 @@ export class FirestoreStore implements Store {
     if (!doc.exists) return false;
     await ref.delete();
     return true;
+  }
+
+  /**
+   * Beobachtet alle Reisen und Etappen live (für den Recherche-Wächter). Firestore schickt nach dem ersten
+   * Stand nur noch geänderte Dokumente; gelesen und berechnet werden also nur Änderungen.
+   */
+  watchResearch(onChange: (s: ResearchSnapshot) => void, onError: (e: Error) => void): () => void {
+    const trips = new Map<string, Trip>();
+    const stages = new Map<string, { tripId: string; stage: Stage }>();
+    let tripsReady = false, stagesReady = false;
+    const emit = () => {
+      if (tripsReady && stagesReady) onChange({ trips: [...trips.values()], stages: [...stages.values()] });
+    };
+    const offTrips = this.db.collection("trips").onSnapshot((snap) => {
+      for (const ch of snap.docChanges()) {
+        if (ch.type === "removed") trips.delete(ch.doc.id);
+        else trips.set(ch.doc.id, normalizeTrip(ch.doc.data() as Trip));
+      }
+      tripsReady = true;
+      emit();
+    }, onError);
+    const offStages = this.db.collectionGroup("stages").onSnapshot((snap) => {
+      for (const ch of snap.docChanges()) {
+        const tripId = ch.doc.ref.parent.parent?.id;
+        if (!tripId) continue;
+        if (ch.type === "removed") stages.delete(ch.doc.ref.path);
+        else stages.set(ch.doc.ref.path, { tripId, stage: normalizeStage(ch.doc.data() as Stage) });
+      }
+      stagesReady = true;
+      emit();
+    }, onError);
+    return () => { offTrips(); offStages(); };
   }
 
   /** Viele Einträge in Stapeln zu je 400 schreiben (Firestore erlaubt 500 pro Stapel). */
