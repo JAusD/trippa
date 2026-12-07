@@ -20,6 +20,7 @@ const raw: CountryT[] = [
       {
         id: "gb-eta", topic: "einreise", title: "Elektronische Einreiseerlaubnis (ETA)",
         text: "Deutsche brauchen für Urlaubsreisen eine ETA, 20 £ pro Person, auch für Kinder und Babys. Nur über die amtliche Seite beantragen, andere Anbieter verlangen mehr.",
+        todo: { text: "ETA für alle Mitreisenden beantragen (20 £ pro Person)", when: "vorher" },
         sources: [{ label: "GOV.UK: ETA beantragen", url: "https://www.gov.uk/guidance/apply-for-an-electronic-travel-authorisation-eta" }],
         checkedAt: CHECKED, checkedBy: BY, verified: "web",
       },
@@ -32,6 +33,7 @@ const raw: CountryT[] = [
       {
         id: "gb-sct-lez", topic: "umweltzonen", region: "sct", title: "Umweltzonen (Low Emission Zones)",
         text: "Umweltzonen in den Zentren von Aberdeen, Dundee, Edinburgh und Glasgow, rund um die Uhr, Kontrolle per Kennzeichenkamera. Vorher das eigene Fahrzeug im amtlichen Prüfdienst nachsehen; eine Vorauszahlung statt Strafe gibt es nicht.",
+        todo: { text: "Fahrzeug im LEZ-Prüfdienst nachsehen", when: "vorher" },
         sources: [
           { label: "mygov.scot: Low Emission Zones", url: "https://www.mygov.scot/low-emission-zones" },
           { label: "Fahrzeugprüfung", url: "https://vehicleemissionscheck.service.gov.scot/" },
@@ -41,12 +43,14 @@ const raw: CountryT[] = [
       {
         id: "gb-eng-dartford", topic: "maut", region: "eng", title: "Dartford Crossing (Dart Charge)",
         text: "Gebühr täglich 6 bis 22 Uhr, keine Schranken. Wohnmobile bis 9 Sitze zählen als Klasse B: 3,50 £ je Fahrt. Online bezahlen, sonst folgt ein Bußgeld.",
+        todo: { text: "Dartford Crossing nach der Fahrt online bezahlen", when: "unterwegs" },
         sources: [{ label: "GOV.UK: Dart Charge", url: "https://www.gov.uk/pay-dartford-crossing-charge/charges" }],
         checkedAt: CHECKED, checkedBy: BY, verified: "web",
       },
       {
         id: "gb-sct-calmac", topic: "faehren", region: "sct", title: "Fähren der Inseln (CalMac)",
         text: "CalMac hat eigene Klassen für Wohnmobile und Gespanne; Länge und Höhe bei der Buchung angeben. Für beliebte Überfahrten früh buchen, sonst nur Standby.",
+        todo: { text: "Inselfähren früh buchen, Länge und Höhe angeben", when: "vorher" },
         sources: [{ label: "CalMac: Wohnmobile und Campingbusse", url: "https://www.calmac.co.uk/faqs/motorhome-campervan-and-caravans" }],
         checkedAt: CHECKED, checkedBy: BY, verified: "web",
       },
@@ -61,6 +65,7 @@ const raw: CountryT[] = [
       {
         id: "fr-critair", topic: "umweltzonen", title: "Crit’Air-Plakette",
         text: "Auch ausländische Fahrzeuge brauchen die Plakette für die Umweltzonen (ZFE). Nur über certificat-air.gouv.fr bestellen, 3,70 € mit Versand, Lieferung 5 bis 10 Tage. Ohne Plakette 68 € Strafe. Achtung: Die Zukunft der ZFE ist politisch umstritten, Liste der Städte vor der Reise prüfen.",
+        todo: { text: "Crit’Air-Plakette bestellen (Lieferzeit 5 bis 10 Tage)", when: "vorher" },
         sources: [
           { label: "france.fr: Crit’Air", url: "https://www.france.fr/en/article/crit-air-anti-pollution-vehicle-sticker/" },
           { label: "Amtliche Bestellseite", url: "https://www.certificat-air.gouv.fr/" },
@@ -76,6 +81,7 @@ const raw: CountryT[] = [
       {
         id: "fr-fluxlibre", topic: "maut", title: "Maut ohne Schranke (péage à flux libre)",
         text: "Auf A79, A13/A14 und A69 gibt es keine Mautstationen. Ohne Mautbox binnen 72 Stunden online beim Betreiber zahlen, sonst 90 € Zuschlag (10 € bei Zahlung binnen 15 Tagen), später 375 €.",
+        todo: { text: "Maut ohne Schranke binnen 72 Stunden online zahlen", when: "unterwegs" },
         sources: [{ label: "ecologie.gouv.fr: Péage à flux libre", url: "https://www.ecologie.gouv.fr/peage-flux-libre" }],
         checkedAt: CHECKED, checkedBy: BY, verified: "web",
       },
@@ -96,6 +102,7 @@ const raw: CountryT[] = [
       {
         id: "nl-maut", topic: "maut", title: "Maut nur an einzelnen Bauwerken",
         text: "Keine Autobahnmaut. Kiltunnel rund 5 € für Wohnmobile, Blankenburgverbindung (A24) 1,57 € bis 3,5 t, Westerscheldetunnel je nach Höhe. Gezahlt wird per Kennzeichen (e-TOL), online binnen 72 Stunden.",
+        todo: { text: "Tunnel- und Brückenmaut binnen 72 Stunden online zahlen", when: "unterwegs" },
         sources: [{ label: "ADAC: Maut in den Niederlanden", url: "https://www.adac.de/reise-freizeit/maut-vignette/niederlande/" }],
         checkedAt: CHECKED, checkedBy: BY, verified: "web",
       },
@@ -110,6 +117,7 @@ const raw: CountryT[] = [
       {
         id: "be-lez", topic: "umweltzonen", title: "Umweltzonen in Antwerpen, Brüssel und Gent",
         text: "Ausländische Fahrzeuge müssen sich vor der Einfahrt einmalig auf der Seite der jeweiligen Zone registrieren, auch wenn sie die Abgasnorm erfüllen. Ohne Registrierung droht ein Bußgeld.",
+        todo: { text: "Fahrzeug vor der Einfahrt bei der Umweltzone registrieren", when: "vorher" },
         sources: [
           { label: "Europäisches Verbraucherzentrum Belgien", url: "https://www.eccbe.eu/en/discover-your-rights/car/driving-in-europe/low-emission-zones-in-europe/" },
           { label: "lez.brussels", url: "https://lez.brussels/" },

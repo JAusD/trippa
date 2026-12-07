@@ -48,6 +48,11 @@ export const CountryNote = z.object({
     months: z.array(z.number().int().min(1).max(12)).optional(),
   }).optional(),
   validUntil: isoDate.optional(),
+  /** Hinweis mit Aufgabe (z. B. „ETA beantragen“): erscheint abhakbar und in der Aufgabenliste der Reise. */
+  todo: z.object({
+    text: z.string().min(1),
+    when: z.enum(["vorher", "unterwegs"]).default("vorher"),
+  }).optional(),
   sources: z.array(Link).min(1, "mindestens eine Quelle"),
   checkedAt: isoDate,
   checkedBy: z.string().min(1),
@@ -142,5 +147,23 @@ export const ADVISORY_LABEL: Record<Advisory["level"], string> = {
   situation: "Sicherheitshinweis",
   unbekannt: "Status unbekannt",
 };
+
+/** Gültigkeitsbereich eines Hinweises in kurzen Worten, z. B. „nur Schottland“, „nur über 3,5 t“. Leer = gilt überall. */
+export function noteScope(n: CountryNote, regions: { id: string; name: string }[] = []): string[] {
+  const out: string[] = [];
+  if (n.region) out.push(`nur in ${regions.find((r) => r.id === n.region)?.name ?? n.region}`);
+  const a = n.appliesTo;
+  if (a?.overWeightT !== undefined) out.push(`nur über ${String(a.overWeightT).replace(".", ",")} t`);
+  if (a?.dog === true) out.push("nur mit Hund");
+  if (a?.dog === false) out.push("nur ohne Hund");
+  if (a?.months?.length) out.push(`nur ${monthRange(a.months)}`);
+  if (n.validUntil) out.push(`bis ${n.validUntil.split("-").reverse().join(".")}`);
+  return out;
+}
+
+const MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+function monthRange(ms: number[]): string {
+  return ms.map((m) => MONTHS[m - 1] ?? String(m)).join(", ");
+}
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);

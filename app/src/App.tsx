@@ -13,9 +13,10 @@ import type { Change } from "@trippa/shared/browser";
 import { addStage, deleteChanges, draftToChanges, poiDraft, stageDraft, stayDraft, type Draft } from "./Editor";
 import { createTrip, deleteTrip, save as saveChanges } from "./write";
 import { TripManager, type ManagerTab } from "./TripManager";
-import { defaultVehicle, prefsText, sectionDayText, sectionOf, sectionView, sectionsOf, type Trip } from "@trippa/shared/browser";
+import { addTask, defaultVehicle, deleteTask, openTaskCount, prefsText, sectionDayText, sectionOf, sectionView, sectionsOf, setTaskStatus, tripMonths, tripTasks, type NoteFilter, type TaskItem, type Trip, type TripTask } from "@trippa/shared/browser";
 import { initialPoiFilter, initialStayFilter, poiVisible, stayVisible, type PoiFilter, type Selection, type StayFilter, type Tab } from "./model";
-import { CountryView } from "./CountryView";
+import { CountryView, type TaskApi } from "./CountryView";
+import { TasksView } from "./TasksView";
 import { useAdvisories, useTripCountries } from "./countries";
 
 const saved = (k: string) => localStorage.getItem(`trippa.${k}`) ?? undefined;
@@ -46,9 +47,19 @@ export function App() {
   const [providerId, setProviderId] = useState<string>(() => defaultProvider(saved("map")));
   const [notice, setNotice] = useState<string>();
   // Landesinfo: eigener Bereich neben der Karte
-  const [showCountries, setShowCountries] = useState(false);
+  // Seiten neben der Karte: Landesinfo und Aufgaben der Reise
+  const [page, setPage] = useState<"karte" | "laender" | "aufgaben">("karte");
+  const [countryId, setCountryId] = useState<string | null>(null);
+  const togglePage = (x: "laender" | "aufgaben") => setPage((cur) => (cur === x ? "karte" : x));
   const { countries: tripCountryList, loading: derivingCountries } = useTripCountries(bundle);
   const advisories = useAdvisories(useMemo(() => tripCountryList.map((c) => c.id), [tripCountryList]));
+  const tripFilter = useMemo((): NoteFilter | undefined => {
+    if (!bundle) return undefined;
+    const v = defaultVehicle(bundle.trip);
+    return { weightT: v.weightT, dog: v.dog, months: tripMonths(bundle.trip.startDate, bundle.trip.endDate) };
+  }, [bundle]);
+  const taskItems = useMemo(() => (bundle ? tripTasks(bundle.trip, tripCountryList, tripFilter) : []), [bundle, tripCountryList, tripFilter]);
+  const openTasks = openTaskCount(taskItems);
 
   // Abschnitt der Reise, der gezeigt wird (null = gesamte Reise); je Reise gespeichert
   const [sectionRaw, setSectionRaw] = useState<string | null>(() => (tripId ? saved(`section.${tripId}`) ?? null : null));
@@ -253,6 +264,19 @@ export function App() {
     if (s?.kind === "stay" && tab !== "sleep" && !bundle?.stages.some((st) => st.stayId === s.id)) setTab("sleep");
   };
 
+  // Aufgaben: abhaken, als „entfällt“ markieren, eigene anlegen und löschen (Bearbeitungsschritte in shared/src/edit.ts)
+  function taskChange(f: () => Change): Promise<boolean> {
+    let c: Change;
+    try { c = f(); } catch (e) { setNotice(e instanceof Error ? e.message : String(e)); return Promise.resolve(false); }
+    return commit([c]);
+  }
+  const onTaskStatus = (i: TaskItem, status: TripTask["status"]) => { if (bundle) void taskChange(() => setTaskStatus(bundle, i.task.id, status, by, i.suggested ? i.task : undefined)); };
+  const onAddTask = (text: string, when: TripTask["when"]) => (bundle ? taskChange(() => addTask(bundle, { text, when }, by)) : Promise.resolve(false));
+  const onDeleteTask = (i: TaskItem) => { if (bundle) void taskChange(() => deleteTask(bundle, i.task.id, by)); };
+  const taskApi: TaskApi | undefined = canEdit && bundle
+    ? { byId: new Map(taskItems.map((i) => [i.task.id, i])), busy, onStatus: onTaskStatus }
+    : undefined;
+
   const routeProps = view ? { bundle: view, routes, selectedDay: selection?.kind === "stage" ? selection.day : null, canSave: canEdit } : null;
   const sideProps: SideProps | null = view && poiFilter && stayFilter ? {
     bundle: view, tab, section, onSection: setSection, onTab: changeTab, selection, onSelect: select, pois, stays,
@@ -304,7 +328,8 @@ export function App() {
       {tripSelect && <label className="set-row"><span>Reise</span>{tripSelect}</label>}
       {sectionSelect && <label className="set-row"><span>Abschnitt</span>{sectionSelect}</label>}
       <div className="set-row"><span>Verwalten</span>{manageBtn}</div>
-      <div className="set-row"><span>Landesinfo</span><button className="btn ghost" onClick={() => setShowCountries(true)}>Länder</button></div>
+      <div className="set-row"><span>Landesinfo</span><button className="btn ghost" onClick={() => setPage("laender")}>Länder</button></div>
+      <div className="set-row"><span>Reise</span><button className="btn ghost" onClick={() => setPage("aufgaben")}>Aufgaben{openTasks ? ` (${openTasks} offen)` : ""}</button></div>
       <div className="set-row"><span>Daten</span>{account}</div>
       <button className="link-btn" onClick={() => setTopOpen(true)}>Titelleiste wieder einblenden</button>
     </>
@@ -326,8 +351,10 @@ export function App() {
             {bundle!.trip.vehicles.length > 1 ? ` · +${bundle!.trip.vehicles.length - 1}` : ""}
           </button>
         )}
-        <button className={`btn ghost${showCountries ? " on" : ""}`} onClick={() => setShowCountries((x) => !x)}
-          title="Landesinfo: Notruf, Einreise, Verkehrsregeln, Maut, Fähren">Länder</button>
+        {bundle && <button className={`btn ghost${page === "laender" ? " on" : ""}`} onClick={() => togglePage("laender")}
+          title="Landesinfo: Notruf, Einreise, Verkehrsregeln, Maut, Fähren">Länder</button>}
+        {bundle && <button className={`btn ghost${page === "aufgaben" ? " on" : ""}`} onClick={() => togglePage("aufgaben")}
+          title="Aufgaben der Reise, teils aus der Landesinfo">Aufgaben{openTasks ? <span className="count-badge">{openTasks}</span> : null}</button>}
         <div className="spacer" />
         {mapSelect}
         {account}
@@ -355,10 +382,17 @@ export function App() {
             : authReady && trips.length === 0 ? <><EmptyHint loggedIn={user?.email ?? null} />{canEdit && <button className="btn" onClick={() => setManager("trips")}>Neue Reise anlegen</button>}</>
             : <p>Lädt …</p>}
         </div>
-      ) : showCountries ? (
+      ) : page === "laender" ? (
         <main className="body">
           <CountryView bundle={bundle} tripCountries={tripCountryList} deriving={derivingCountries}
-            advisories={advisories} onClose={() => setShowCountries(false)} />
+            advisories={advisories} tripFilter={tripFilter} country={countryId} onCountry={setCountryId}
+            tasks={taskApi} onClose={() => setPage("karte")} />
+        </main>
+      ) : page === "aufgaben" ? (
+        <main className="body">
+          <TasksView bundle={bundle} items={taskItems} deriving={derivingCountries}
+            edit={canEdit ? { busy, onStatus: onTaskStatus, onAdd: onAddTask, onDelete: onDeleteTask } : undefined}
+            onOpenCountry={(iso) => { setCountryId(iso); setPage("laender"); }} onClose={() => setPage("karte")} />
         </main>
       ) : (
         <main className="body">

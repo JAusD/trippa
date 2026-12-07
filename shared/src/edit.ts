@@ -1,6 +1,6 @@
 import { applyPatch, normalizeTrip } from "./store.js";
 import {
-  PinchCheck, Poi, Stage, Stay, Trip, TripSection, VehicleProfile, DEFAULT_ROUTE_PREFS, slugify,
+  PinchCheck, Poi, Stage, Stay, Trip, TripSection, TripTask, VehicleProfile, DEFAULT_ROUTE_PREFS, slugify,
   type ItemKind, type ItemOf, type OsmFinding, type TripBundle,
 } from "./schema.js";
 import { DEFAULT_POI_CATEGORIES, DEFAULT_STAY_TYPES } from "./categories.js";
@@ -289,6 +289,41 @@ export function deleteSection(b: TripBundle, id: string, by: string): Change {
   const t = normalizeTrip(b.trip);
   if (!t.sections.some((x) => x.id === id)) throw new Error(`Abschnitt ${id} nicht gefunden.`);
   return { op: "trip", trip: tripWith(t, { sections: t.sections.filter((x) => x.id !== id) }, by) };
+}
+
+// ---------- Aufgaben ----------
+
+/**
+ * Status einer Aufgabe setzen. Vorschläge aus der Landesinfo (noch nicht in `trip.tasks`) werden dabei
+ * gespeichert; `proposal` ist dann die vorgeschlagene Aufgabe (siehe tripTasks in tasks.ts).
+ */
+export function setTaskStatus(b: TripBundle, id: string, status: TripTask["status"], by: string, proposal?: TripTask): Change {
+  const t = normalizeTrip(b.trip);
+  const cur = t.tasks.find((x) => x.id === id) ?? (proposal?.id === id ? proposal : undefined);
+  if (!cur) throw new Error(`Aufgabe ${id} nicht gefunden.`);
+  const done = status === "offen" ? {} : { doneAt: now(), doneBy: by };
+  const { doneAt: _a, doneBy: _b, ...rest } = cur;
+  const next = TripTask.parse({ ...rest, status, ...done });
+  const tasks = t.tasks.some((x) => x.id === id) ? t.tasks.map((x) => (x.id === id ? next : x)) : [...t.tasks, next];
+  return { op: "trip", trip: tripWith(t, { tasks }, by) };
+}
+
+/** Eigene Aufgabe anlegen. */
+export function addTask(b: TripBundle, f: { text: string; when?: TripTask["when"] }, by: string): Change {
+  const t = normalizeTrip(b.trip);
+  const text = f.text.trim();
+  if (!text) throw new Error("Bitte die Aufgabe eingeben.");
+  const task = TripTask.parse({ id: uniqueId(`aufgabe-${slugify(text).slice(0, 40)}`, t.tasks), text, when: f.when ?? "vorher" });
+  return { op: "trip", trip: tripWith(t, { tasks: [...t.tasks, task] }, by) };
+}
+
+/** Eigene Aufgabe löschen. Aufgaben aus der Landesinfo werden nicht gelöscht, sondern als „entfällt“ markiert. */
+export function deleteTask(b: TripBundle, id: string, by: string): Change {
+  const t = normalizeTrip(b.trip);
+  const cur = t.tasks.find((x) => x.id === id);
+  if (!cur) throw new Error(`Aufgabe ${id} nicht gefunden.`);
+  if (cur.source) throw new Error("Aufgaben aus der Landesinfo lassen sich nur als „entfällt“ markieren.");
+  return { op: "trip", trip: tripWith(t, { tasks: t.tasks.filter((x) => x.id !== id) }, by) };
 }
 
 /** Wendet Änderungen auf ein Bündel im Speicher an (für sofortige Anzeige und Tests). */

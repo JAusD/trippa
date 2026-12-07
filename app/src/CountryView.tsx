@@ -1,10 +1,18 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
-  ADVISORY_LABEL, COUNTRIES, TOPIC_LABEL, TOPIC_MONTHS, noteStatus, notesFor, worstStatus,
-  defaultVehicle, type Advisory, type CountryNote, type NoteFilter, type NoteStatus,
-  type TripBundle, type TripCountry,
+  ADVISORY_LABEL, COUNTRIES, TOPIC_LABEL, TOPIC_MONTHS, noteScope, noteStatus, notesFor, noteTaskId, worstStatus,
+  type Advisory, type Country, type CountryNote, type NoteFilter, type NoteStatus,
+  type TaskItem, type TripBundle, type TripCountry, type TripTask,
 } from "@trippa/shared/browser";
-import { tripMonths, useCountryList, type AdvisoryState } from "./countries";
+import { useCountryList, type AdvisoryState } from "./countries";
+
+/** Abhaken aus der Landesinfo heraus; fehlt ohne Schreibrecht. */
+export interface TaskApi {
+  /** Aufgaben der Reise nach ID (gespeicherte und vorgeschlagene). */
+  byId: Map<string, TaskItem>;
+  busy: boolean;
+  onStatus: (item: TaskItem, status: TripTask["status"]) => void;
+}
 
 export interface Props {
   bundle: TripBundle | null;
@@ -13,30 +21,45 @@ export interface Props {
   /** Ableitung der Länder läuft noch. */
   deriving: boolean;
   advisories: AdvisoryState;
+  /** Filter aus der Reise (Fahrzeug, Hund, Reisezeit). */
+  tripFilter?: NoteFilter;
+  country: string | null;
+  onCountry: (id: string) => void;
+  tasks?: TaskApi;
   onClose: () => void;
 }
+
+const COLLAPSED_KEY = "trippa.hinweise.zu";
+const readCollapsed = (): Set<string> => {
+  try { return new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]") as string[]); } catch { return new Set(); }
+};
 
 /** Landesinfo: links die Länder, rechts die Hinweise mit Quelle, Prüfdatum und Ampel. */
 export function CountryView(p: Props) {
   const list = useCountryList(p.tripCountries);
-  const [selected, setSelected] = useState<string | null>(null);
   const [region, setRegion] = useState<string | null>(null);
   const [useFilter, setUseFilter] = useState(true);
+  const [collapsed, setCollapsedRaw] = useState<Set<string>>(readCollapsed);
+  const setCollapsed = (s: Set<string>) => {
+    setCollapsedRaw(s);
+    try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...s])); } catch { /* Speicher voll */ }
+  };
 
-  const iso = selected && COUNTRIES[selected] ? selected : list[0]?.id ?? null;
+  const iso = p.country && COUNTRIES[p.country] ? p.country : list[0]?.id ?? null;
   const country = iso ? COUNTRIES[iso] : undefined;
   const inTrip = iso ? p.tripCountries.find((t) => t.id === iso) : undefined;
-
-  const filter = useMemo((): NoteFilter | undefined => {
-    if (!p.bundle || !useFilter) return undefined;
-    const v = defaultVehicle(p.bundle.trip);
-    return { weightT: v.weightT, dog: v.dog, months: tripMonths(p.bundle.trip.startDate, p.bundle.trip.endDate) };
-  }, [p.bundle, useFilter]);
+  const filter = useFilter ? p.tripFilter : undefined;
 
   // Ohne Wahl stehen alle Teilgebiete da; jeder Hinweis nennt sein Gebiet. Die Auswahl schränkt ein.
   const notes = country ? notesFor(country, { region: region ?? undefined, filter }) : [];
   const byTopic = new Map<string, CountryNote[]>();
   for (const n of notes) byTopic.set(n.topic, [...(byTopic.get(n.topic) ?? []), n]);
+  const allClosed = notes.length > 0 && notes.every((n) => collapsed.has(n.id));
+  const toggle = (id: string) => {
+    const next = new Set(collapsed);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    setCollapsed(next);
+  };
 
   const adv = iso ? p.advisories.byCountry[iso] ?? [] : [];
 
@@ -59,7 +82,7 @@ export function CountryView(p: Props) {
             return (
               <div key={e.id}>
                 {first && <div className="list-head">Alle Länder</div>}
-                <button className={`country-row${e.id === iso ? " active" : ""}`} onClick={() => { setSelected(e.id); setRegion(null); }}>
+                <button className={`country-row${e.id === iso ? " active" : ""}`} onClick={() => { p.onCountry(e.id); setRegion(null); }}>
                   <Lamp status={status} />
                   <span className="country-name">{c.name}</span>
                   <span className="country-sub">
@@ -74,6 +97,8 @@ export function CountryView(p: Props) {
             <div><Lamp status="aktuell" /> aktuell</div>
             <div><Lamp status="faellig" /> Prüfung fällig</div>
             <div><Lamp status="veraltet" /> veraltet, neu prüfen</div>
+            <div><span className="scope-badge">nur in Schottland</span> gilt nicht überall</div>
+            <div><span className="todo-badge">Aufgabe</span> abhakbar, steht in den Aufgaben</div>
           </div>
         </div>
       </aside>
@@ -106,7 +131,7 @@ export function CountryView(p: Props) {
           {!p.advisories.loading && p.advisories.errors.length > 0 && (
             <div className="notice soft">
               Reisewarnungen konnten nicht abgerufen werden ({p.advisories.errors[0]}).
-              {p.advisories.at ? ` Angezeigt wird der Stand vom ${fmtDateTime(p.advisories.at)}.` : " Es liegt noch kein Stand vor."}
+              {p.advisories.at ? ` Angezeigt wird der Stand vom ${fmtDay(p.advisories.at)}.` : " Es liegt noch kein Stand vor."}
             </div>
           )}
 
@@ -116,12 +141,21 @@ export function CountryView(p: Props) {
             </div>
           )}
 
-          {p.bundle && (
-            <label className="filter-toggle">
-              <input type="checkbox" checked={useFilter} onChange={(e) => setUseFilter(e.target.checked)} />
-              Nur Hinweise, die zu dieser Reise passen (Fahrzeug, Hund, Reisezeit)
-            </label>
-          )}
+          <div className="country-tools">
+            {p.tripFilter && (
+              <label className="filter-toggle">
+                <input type="checkbox" checked={useFilter} onChange={(e) => setUseFilter(e.target.checked)} />
+                Nur Hinweise, die zu dieser Reise passen (Fahrzeug, Hund, Reisezeit)
+              </label>
+            )}
+            {notes.length > 0 && (
+              <button className="link-btn" onClick={() => {
+                const next = new Set(collapsed);
+                for (const n of notes) { if (allClosed) next.delete(n.id); else next.add(n.id); }
+                setCollapsed(next);
+              }}>{allClosed ? "Alle aufklappen" : "Alle einklappen"}</button>
+            )}
+          </div>
 
           {!country ? null : notes.length === 0 ? (
             <p className="empty">Für dieses Land gibt es noch keine Hinweise.</p>
@@ -129,7 +163,10 @@ export function CountryView(p: Props) {
             [...byTopic.entries()].map(([topic, ns]) => (
               <section key={topic} className="topic">
                 <h3>{TOPIC_LABEL[topic as keyof typeof TOPIC_LABEL]}</h3>
-                {ns.map((n) => <NoteRow key={n.id} n={n} country={country} />)}
+                {ns.map((n) => (
+                  <NoteCard key={n.id} n={n} country={country} tasks={p.tasks}
+                    open={!collapsed.has(n.id)} onToggle={() => toggle(n.id)} />
+                ))}
               </section>
             ))
           )}
@@ -151,46 +188,79 @@ function AdvisoryCard({ a }: { a: Advisory }) {
       <Lamp status={level} />
       <span>
         <b>{name}:</b> {ADVISORY_LABEL[a.level]}
-        {a.sourceUpdatedAt && <span className="country-sub"> · Stand {fmtDateTime(a.sourceUpdatedAt)}</span>}
+        {a.sourceUpdatedAt && <span className="country-sub"> · Stand {fmtDay(a.sourceUpdatedAt)}</span>}
         {a.summary && <div className="country-sub">{a.summary}</div>}
       </span>
     </a>
   );
 }
 
-function NoteRow({ n, country }: { n: CountryNote; country: { regions: { id: string; name: string }[] } }) {
+/**
+ * Infokarte eines Hinweises. Die Kopfzeile bleibt auch eingeklappt sichtbar und trägt alles, was man
+ * auf einen Blick braucht: Ampel, Titel, Gültigkeitsbereich und den Stand der Aufgabe.
+ */
+function NoteCard({ n, country, open, onToggle, tasks }: {
+  n: CountryNote; country: Country; open: boolean; onToggle: () => void; tasks?: TaskApi;
+}) {
   const status = noteStatus(n);
-  const [open, setOpen] = useState(false);
-  const regionName = n.region ? country.regions.find((r) => r.id === n.region)?.name : undefined;
+  const scope = noteScope(n, country.regions);
+  const item = n.todo ? tasks?.byId.get(noteTaskId(n.id)) : undefined;
+  const ts = item?.task.status;
+  const cls = ["cnote", open && "open", scope.length > 0 && "scoped", n.todo && "has-todo", ts && ts !== "offen" && "task-done"].filter(Boolean).join(" ");
   return (
-    <div className={`note${open ? " open" : ""}`}>
-      <button className="note-head" onClick={() => setOpen(!open)}>
+    <div className={cls}>
+      <button className="cnote-head" onClick={onToggle} aria-expanded={open}>
+        <span className="chev" aria-hidden="true">{open ? "▾" : "▸"}</span>
         <Lamp status={status} />
-        <span className="note-main">
-          <b>{n.title}</b>{regionName && <span className="country-sub"> · {regionName}</span>}
-          <div>{n.text}</div>
-          <div className="country-sub">
-            {n.sources[0]!.label} · geprüft {fmtDay(n.checkedAt)}
-            {status !== "aktuell" && ` · ${statusText(status, 1)}`}
-          </div>
+        <span className="cnote-title">
+          <b>{n.title}</b>
+          {scope.map((s) => <span key={s} className="scope-badge">{s}</span>)}
+          {n.todo && (
+            <span className={`todo-badge${ts === "erledigt" ? " done" : ts === "entfaellt" ? " skipped" : ""}`}>
+              {ts === "erledigt" ? "✓ erledigt" : ts === "entfaellt" ? "entfällt" : "Aufgabe"}
+            </span>
+          )}
         </span>
+        {!open && status !== "aktuell" && <span className="head-status">{statusText(status, 1)}</span>}
       </button>
       {open && (
-        <div className="note-body">
+        <div className="cnote-body">
+          {scope.length > 0 && <div className="scope-banner">Gilt {scope.join(", ")}, nicht überall.</div>}
+          <div>{n.text}</div>
+          {n.todo && (
+            <div className="todo-row">
+              {item && tasks ? (
+                <label>
+                  <input type="checkbox" checked={ts === "erledigt"} disabled={tasks.busy || ts === "entfaellt"}
+                    onChange={(e) => tasks.onStatus(item, e.target.checked ? "erledigt" : "offen")} />
+                  <span>{n.todo.text}</span>
+                </label>
+              ) : (
+                <span><b>Aufgabe:</b> {n.todo.text}</span>
+              )}
+              <span className="country-sub">{n.todo.when === "vorher" ? "vor der Reise" : "unterwegs"}</span>
+              {item && tasks && ts === "offen" && (
+                <button className="link-btn" disabled={tasks.busy} onClick={() => tasks.onStatus(item, "entfaellt")}>entfällt für diese Reise</button>
+              )}
+              {item && tasks && ts === "entfaellt" && (
+                <button className="link-btn" disabled={tasks.busy} onClick={() => tasks.onStatus(item, "offen")}>doch nötig</button>
+              )}
+              {!item && tasks && <span className="country-sub">(gilt nicht für diese Reise)</span>}
+            </div>
+          )}
           <div className="country-sub">
-            Prüffrist {n.reviewMonths ?? TOPIC_MONTHS[n.topic]} Monate · zuletzt geprüft von {n.checkedBy}
-            {n.validUntil && ` · gilt bis ${fmtDay(n.validUntil)}`}
+            {n.sources.map((s, i) => <span key={s.url}>{i > 0 && " · "}<a href={s.url} target="_blank" rel="noreferrer">{s.label}</a></span>)}
+            {" · "}geprüft {fmtDay(n.checkedAt)}
+            {" · "}Prüffrist {n.reviewMonths ?? TOPIC_MONTHS[n.topic]} Monate
+            {status !== "aktuell" && ` · ${statusText(status, 1)}`}
           </div>
-          <ul className="sources">
-            {n.sources.map((s) => <li key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.label}</a></li>)}
-          </ul>
         </div>
       )}
     </div>
   );
 }
 
-const Lamp = ({ status }: { status: NoteStatus }) => (
+export const Lamp = ({ status }: { status: NoteStatus }) => (
   <span className={`lamp ${status}`} title={statusText(status, 1)} aria-hidden="true" />
 );
 
@@ -200,8 +270,7 @@ function statusText(s: NoteStatus, count: number): string {
 }
 
 /** Datum als 07.12.2026; unlesbare Werte bleiben, wie sie sind. */
-function fmtDay(iso: string): string {
+export function fmtDay(iso: string): string {
   const d = new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso);
   return isNaN(d.getTime()) ? iso : d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
-const fmtDateTime = fmtDay;
