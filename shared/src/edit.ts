@@ -275,7 +275,7 @@ const withStartDays = (all: DatedSection[], tripStart: string): DatedSection[] =
 /** Werte eines Abschnitts aus dem Formular; leere Listen und Texte heißen „wie die Reise“. */
 export interface SectionFields {
   id?: string; name: string; startDate: string; endDate: string; countries?: string[]; map?: string;
-  routeProviders?: TripSection["routeProviders"]; staySources?: TripSection["staySources"]; note?: string;
+  routeProviders?: TripSection["routeProviders"]; staySources?: TripSection["staySources"]; parkingSource?: TripSection["parkingSource"]; note?: string;
 }
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -326,6 +326,7 @@ export function putSection(b: TripBundle, f: SectionFields, by: string): Change[
     ...(f.map ? { map: f.map } : {}),
     ...(f.routeProviders?.length ? { routeProviders: f.routeProviders } : {}),
     ...(f.staySources?.length ? { staySources: f.staySources } : {}),
+    ...(f.parkingSource ? { parkingSource: f.parkingSource } : {}),
     ...(f.note?.trim() ? { note: f.note.trim() } : {}),
   }) as DatedSection;
 

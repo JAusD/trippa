@@ -160,12 +160,15 @@ Im lokalen Modus laufen beide Abrufe über den Entwicklungsserver (`/api/advisor
 
 ## Parkplätze bei Sehenswürdigkeiten
 
-Die Ortskarte einer Sehenswürdigkeit zeigt „Parkplätze in der Nähe“ aus OpenStreetMap (`amenity=parking`), mit Entfernung (Luftlinie), Gebühr, Größe und Parkdauer. Auf der Karte erscheinen sie als kleine „P“-Quadrate, ab Ortsnähe (Zoom 11); „Auf der Karte zeigen“ oder ein Klick in der Liste setzt den Ausschnitt.
+Die Ortskarte einer Sehenswürdigkeit zeigt „Parkplätze in der Nähe“ aus OpenStreetMap (`amenity=parking`) oder Google Places, mit Entfernung (Luftlinie), Gebühr, Größe und Parkdauer. Auf der Karte erscheinen sie als kleine „P“-Quadrate, ab Ortsnähe (Zoom 11); „Auf der Karte zeigen“ oder ein Klick in der Liste setzt den Ausschnitt.
 
 - **Bewertung** für das Fahrzeug der Etappe des Ziels (sonst das Standardfahrzeug): grün = für Wohnmobile ausgewiesen (`motorhome`, `capacity:motorhome`), blau = keine Beschränkung eingetragen, grau = passt nicht (Höhe oder Länge zu klein, Wohnmobile verboten, Parkhaus oder Tiefgarage ohne Höhenangabe). Private Plätze fehlen, sehr kleine (bis 4 Stellplätze) stehen hinten.
 - **Abfrage** bei Bedarf: eine Overpass-Abfrage beim Öffnen eines Ziels, Umkreis 1,5 km (die Ziel-Koordinaten sind teils grob), auf Wunsch 4 km. Gesendet werden nur Koordinaten und Umkreis. Nichts wird gespeichert; das Ergebnis bleibt nur für die Sitzung im Browser.
 - **Schalter** „zeigen“ in der Ortskarte: aus = keine Abfrage, keine Marker (gilt für alle Ziele, gespeichert im Browser).
-- Code: `shared/src/parking.ts` (Abfrage, Bewertung), `app/src/parking.tsx` (Laden, Liste).
+- **Quelle** je Reise und Abschnitt (Reisen & Fahrzeuge → Reise bzw. Abschnitt → „Parkplatzsuche“): *OpenStreetMap, bei Ausfall Google* (Standard, auch für alte Reisen ohne Angabe), *nur OpenStreetMap* oder *nur Google*. Bei „auto“ fragt die App zwei Overpass-Server je 8 Sekunden und dann Google. Nach einer OSM-Suche bietet „Bei Google suchen“ für dieses Ziel eine zweite Meinung an.
+- **Google Places** (Nearby Search (New), Typen `parking`, `parking_lot`, `parking_garage`, höchstens 20 Treffer nach Entfernung): gleiche Liste mit Entfernung, Gebühr (aus `parkingOptions`, wenn Google sie kennt) und Öffnungszeiten (Tooltip). Google kennt **keine Höhen- oder Längenbegrenzung**: Parkhäuser gelten als ungeeignet, alle anderen als „keine Beschränkung bekannt“ mit Hinweis; „Wohnmobil-Parkplatz“ nur, wenn es der Name sagt. Kosten: SKU „Nearby Search Enterprise + Atmosphere“, rund 0,04 US-$ je Abfrage, die ersten 1000 im Monat frei (Stand 07.12.2026, `GOOGLE_PARKING_PRICE`). Die App zählt die Google-Abfragen je Monat im Browser und zeigt sie an; Ergebnisse bleiben nur im Speicher der Sitzung (Google erlaubt kein dauerhaftes Speichern).
+- **Schlüssel**: derselbe `VITE_GOOGLE_MAPS_KEY` wie für Karte und Routing; im Google-Cloud-Projekt zusätzlich die „Places API (New)“ aktivieren und, falls der Schlüssel auf APIs beschränkt ist, sie dort freigeben. Ohne Schlüssel bleibt es bei OpenStreetMap.
+- Code: `shared/src/parking.ts` (Abfrage, Bewertung, `searchParking`), `parkingSourceFor` in `shared/src/sections.ts`, `app/src/parking.tsx` (Laden, Liste).
 
 ## Park4Night-Daten
 
