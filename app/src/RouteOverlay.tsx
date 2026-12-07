@@ -3,6 +3,7 @@ import { PROVIDER_INFO, fmtDriveTime, routePoints, type TripBundle } from "@trip
 import { useDraggable } from "./drag";
 import { providerReady, type RoutesState } from "./routes";
 import { PinchList, PinchPanel } from "./PinchPanel";
+import { ErrorBoundary } from "./ErrorBoundary";
 
 const de = (n: number) => n.toLocaleString("de-DE");
 
@@ -26,8 +27,8 @@ export function RouteOverlay(p: Props) {
       </div>
       {(open || p.routes.activeItem) && (
         <div className="ov-body">
-          {p.routes.activeItem && <PinchPanel bundle={p.bundle} routes={p.routes} item={p.routes.activeItem} canSave={p.canSave} />}
-          {open && <RouteControls {...p} />}
+          {p.routes.activeItem && <ErrorBoundary inline="Die Engstelle" key={p.routes.activeItem.id}><PinchPanel bundle={p.bundle} routes={p.routes} item={p.routes.activeItem} canSave={p.canSave} /></ErrorBoundary>}
+          {open && <ErrorBoundary inline="Das Routen-Panel"><RouteControls {...p} /></ErrorBoundary>}
         </div>
       )}
     </div>
@@ -40,8 +41,8 @@ export function RouteSection(p: Props) {
   return (
     <section className="route-section">
       <RouteToggle open={open} onOpen={setOpen} progress={p.routes.progress} />
-      {p.routes.activeItem && <PinchPanel bundle={p.bundle} routes={p.routes} item={p.routes.activeItem} canSave={p.canSave} />}
-      {open && <RouteControls {...p} />}
+      {p.routes.activeItem && <ErrorBoundary inline="Die Engstelle" key={p.routes.activeItem.id}><PinchPanel bundle={p.bundle} routes={p.routes} item={p.routes.activeItem} canSave={p.canSave} /></ErrorBoundary>}
+      {open && <ErrorBoundary inline="Das Routen-Panel"><RouteControls {...p} /></ErrorBoundary>}
     </section>
   );
 }

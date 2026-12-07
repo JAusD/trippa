@@ -49,6 +49,8 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
   const diffData = useRef<FeatureCollection>({ type: "FeatureCollection", features: [] });
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
+  const linesRef = useRef(routeLines);
+  linesRef.current = routeLines;
   const diffClickRef = useRef(onDiffClick);
   diffClickRef.current = onDiffClick;
   const pickRef = useRef<{ on: boolean; cb?: (lon: number, lat: number) => void }>({ on: false });
@@ -56,6 +58,8 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
   const draftMarker = useRef<maplibregl.Marker | null>(null);
   /** Auswahl kam aus einem Klick in die Karte: dann Zoom und Ausschnitt nicht verändern. */
   const fromMap = useRef(false);
+  /** Zuletzt eingepasste Ansicht (Reise|Tab). */
+  const lastView = useRef("");
 
   // Karte einmal anlegen
   useEffect(() => {
@@ -69,11 +73,16 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
     // Engstellen: Hinweis beim Überfahren
     const pop = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "diff-pop", offset: 10 });
     for (const layer of ["diff-line", "diff-dot"]) {
-      m.on("mousemove", layer, (e: MapLayerMouseEvent) => {
+      m.on("mouseenter", layer, (e: MapLayerMouseEvent) => {
         const p = e.features?.[0]?.properties;
         if (!p) return;
         m.getCanvas().style.cursor = "pointer";
-        pop.setLngLat(e.lngLat).setHTML(`<b>Engstelle Tag ${p.day}</b><br>Nur die ${p.lightT}-t-Route fährt hier (${p.km} km). Die ${p.heavyT}-t-Route meidet den Abschnitt, vermutlich wegen einer Gewichts-, Höhen- oder Lkw-Beschränkung. Anbieter: ${p.provider === "here" ? "HERE" : p.provider === "google" ? "Google" : "Stadia"}.${p.status ? `<br>Recherche: ${p.status}` : ""}<br><i>Klicken: Ursache prüfen</i>`).addTo(m);
+        const prov = p.provider === "here" ? "HERE" : p.provider === "google" ? "Google" : "Stadia";
+        pop.setLngLat(e.lngLat).setHTML(
+          `<div class="dp-title">Engstelle Tag ${p.day} · ${p.km} km</div>` +
+          `<div>Nur die ${p.lightT}-t-Route von ${prov} fährt hier, mit ${p.heavyT} t weicht sie aus.</div>` +
+          (p.status ? `<div class="dp-status">Recherche: ${p.status}</div>` : "") +
+          `<div class="dp-hint">Klicken: Ursache prüfen</div>`).addTo(m);
       });
       m.on("mouseleave", layer, () => { m.getCanvas().style.cursor = ""; pop.remove(); });
       m.on("click", layer, (e: MapLayerMouseEvent) => {
@@ -99,6 +108,8 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
       m.on("mouseleave", layer, () => (m.getCanvas().style.cursor = ""));
     }
     map.current = m;
+    // Neue Karte (auch beim doppelten Aufbau im StrictMode): Ausschnitt neu einpassen
+    lastView.current = "";
     if (import.meta.env.DEV) (window as unknown as { trippaMap: MlMap }).trippaMap = m; // zum Testen
     return () => m.remove();
   }, []);
@@ -243,7 +254,6 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
   }, [draftPos?.[0], draftPos?.[1]]);
 
   // Ausschnitt an Auswahl anpassen. Wird eine Auswahl nur geschlossen (gleicher Tab, gleiche Reise), bleibt der Ausschnitt.
-  const lastView = useRef("");
   useEffect(() => {
     const m = map.current;
     if (!m) return;
@@ -254,8 +264,14 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
     fromMap.current = false;
     if (sameView && (!selection || clicked)) return;
     const b = new LngLatBounds();
-    const pad = { top: 60, bottom: 60, left: 60, right: 170 }; // rechts Platz für Beschriftungen
+    // Rand von 7 % der Kartengröße, damit Route und Ziele den Platz nutzen, ohne am Rand zu kleben
+    const box = m.getContainer();
+    const px = (n: number) => Math.max(24, Math.round(n * 0.07));
+    const pad = { top: px(box.clientHeight), bottom: px(box.clientHeight), left: px(box.clientWidth), right: px(box.clientWidth) };
+    const addLines = (day?: number) => (linesRef.current ?? []).filter((l) => day === undefined || l.day === day)
+      .forEach((l) => l.coords.forEach(([la, lo]) => b.extend([lo, la])));
     if (selection?.kind === "stage") {
+      addLines(selection.day);
       const st = bundle.stages.find((s) => s.day === selection.day);
       st?.waypoints.forEach(([la, lo]) => b.extend([lo, la]));
       st?.poiIds.forEach((id) => { const p = bundle.pois.find((x) => x.id === id); if (p) b.extend([p.lon, p.lat]); });
@@ -268,10 +284,13 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
       return;
     } else {
       bundle.stages.forEach((s) => s.waypoints.forEach(([la, lo]) => b.extend([lo, la])));
+      addLines();
       if (tab === "pois") pois.forEach((p) => b.extend([p.lon, p.lat]));
       if (tab === "sleep") stays.forEach((s) => b.extend([s.lon, s.lat]));
     }
-    if (!b.isEmpty()) m.fitBounds(b, { padding: pad, duration: 600, maxZoom: 12 });
+    // Neue Reise oder neuer Tab: ohne Animation springen. Eine Animation beim Start würde abgebrochen,
+    // wenn sich die Kartengröße beim Aufbau noch ändert, und die Karte bliebe beim Standardausschnitt.
+    if (!b.isEmpty()) m.fitBounds(b, { padding: pad, duration: sameView ? 600 : 0, maxZoom: 12 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selection, tab, bundle.trip.id]);
 
