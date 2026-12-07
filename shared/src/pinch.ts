@@ -153,7 +153,7 @@ export function assessTag(tag: string, raw: string, v: Vehicle, heavyT: number):
  * Liest eine Overpass-Antwort. Kein JSON (HTML- oder XML-Fehlerseite) oder ein Laufzeitfehler des Servers
  * (Zeitlimit, Speicher) zählt als Serverstörung; dann wird der nächste Server gefragt.
  */
-export function parseOverpass(text: string): { ok: true; json: { elements?: { type: string; id: number; tags?: Record<string, string> }[]; remark?: string } } | { ok: false; reason: string } {
+export function parseOverpass(text: string): { ok: true; json: { elements?: OverpassElement[]; remark?: string } } | { ok: false; reason: string } {
   let json: any;
   try { json = JSON.parse(text); } catch {
     const busy = /too busy|rate_limited|timeout|Dispatcher/i.test(text);
@@ -170,12 +170,18 @@ export function parseOverpass(text: string): { ok: true; json: { elements?: { ty
  * Prüft einen Abschnitt in OpenStreetMap: Gewichts-, Höhen-, Längen- und Breitenbeschränkungen, Lkw-Verbote
  * und die Straßennamen (für den Rechercheauftrag). Gesendet werden nur die Koordinaten des Abschnitts.
  */
-export async function checkOsm(o: { coords: [number, number][]; vehicle: Vehicle; heavyT: number; fetch?: Fetch; url?: string; urls?: string[]; timeoutMs?: number; now?: () => Date; signal?: AbortSignal }): Promise<OsmCheck> {
+/** Einstellungen für eine Overpass-Abfrage (Fetch und Server austauschbar für Tests). */
+export interface OverpassOptions { fetch?: Fetch; url?: string; urls?: string[]; timeoutMs?: number; signal?: AbortSignal }
+export type OverpassElement = { type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> };
+
+/**
+ * Schickt eine Overpass-Abfrage an die öffentlichen Server, bei Überlastung an den nächsten.
+ * Wirft einen verständlichen Fehler, wenn kein Server Daten liefert.
+ */
+export async function overpassFetch(query: string, o: OverpassOptions = {}): Promise<{ elements?: OverpassElement[]; remark?: string }> {
   const f: Fetch = o.fetch ?? (globalThis.fetch as unknown as Fetch);
   const urls = o.urls ?? (o.url ? [o.url] : OVERPASS_URLS);
-  const body = "data=" + encodeURIComponent(overpassQuery(o.coords));
-  type OverpassJson = { elements?: { type: string; id: number; tags?: Record<string, string> }[]; remark?: string };
-  let j: OverpassJson | undefined;
+  const body = "data=" + encodeURIComponent(query);
   let last = "", tried = 0;
   for (const url of urls) {
     tried++;
@@ -191,7 +197,7 @@ export async function checkOsm(o: { coords: [number, number][]; vehicle: Vehicle
         // erst als Text lesen: überlastete Server antworten teils mit 200 und einer HTML- oder XML-Fehlerseite
         const text = await r.text();
         const parsed = parseOverpass(text);
-        if (parsed.ok) { j = parsed.json; break; }
+        if (parsed.ok) return parsed.json;
         last = parsed.reason;
         continue;
       }
@@ -205,8 +211,13 @@ export async function checkOsm(o: { coords: [number, number][]; vehicle: Vehicle
       o.signal?.removeEventListener("abort", onAbort);
     }
   }
-  if (!j) {
-    throw new Error(`OpenStreetMap-Prüfung gerade nicht möglich: ${last}${tried > 1 ? ` bei allen ${tried} Servern` : ""}. Das liegt an den öffentlichen OSM-Servern, nicht an trippa. Bitte in ein bis zwei Minuten erneut versuchen.`);
+  throw new Error(`OpenStreetMap-Abfrage gerade nicht möglich: ${last}${tried > 1 ? ` bei allen ${tried} Servern` : ""}. Das liegt an den öffentlichen OSM-Servern, nicht an trippa. Bitte in ein bis zwei Minuten erneut versuchen.`);
+}
+
+export async function checkOsm(o: { coords: [number, number][]; vehicle: Vehicle; heavyT: number; fetch?: Fetch; url?: string; urls?: string[]; timeoutMs?: number; now?: () => Date; signal?: AbortSignal }): Promise<OsmCheck> {
+  let j: { elements?: OverpassElement[] };
+  try { j = await overpassFetch(overpassQuery(o.coords), o); } catch (e) {
+    throw e instanceof Error && e.message.startsWith("OpenStreetMap-Abfrage") ? new Error(e.message.replace("OpenStreetMap-Abfrage", "OpenStreetMap-Prüfung")) : e;
   }
   const re = new RegExp(RESTRICTION_KEYS);
   const findings: OsmFinding[] = [];

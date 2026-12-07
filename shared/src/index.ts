@@ -9,6 +9,7 @@ export * from "./config.js";
 export * from "./edit.js";
 export * from "./routing.js";
 export * from "./pinch.js";
+export * from "./parking.js";
 export * from "./sections.js";
 export * from "./countries.js";
 export * from "./country-data.js";

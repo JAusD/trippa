@@ -154,6 +154,15 @@ Die Nutzungsbedingungen des Auswärtigen Amts erlauben keine gekürzte oder ver�
 
 Im lokalen Modus laufen beide Abrufe über den Entwicklungsserver (`/api/advisory/...` in `app/vite.config.ts`), weil der Browser sie sonst wegen CORS blockiert.
 
+## Parkplätze bei Sehenswürdigkeiten
+
+Die Ortskarte einer Sehenswürdigkeit zeigt „Parkplätze in der Nähe“ aus OpenStreetMap (`amenity=parking`), mit Entfernung (Luftlinie), Gebühr, Größe und Parkdauer. Auf der Karte erscheinen sie als kleine „P“-Quadrate, ab Ortsnähe (Zoom 11); „Auf der Karte zeigen“ oder ein Klick in der Liste setzt den Ausschnitt.
+
+- **Bewertung** für das Fahrzeug der Etappe des Ziels (sonst das Standardfahrzeug): grün = für Wohnmobile ausgewiesen (`motorhome`, `capacity:motorhome`), blau = keine Beschränkung eingetragen, grau = passt nicht (Höhe oder Länge zu klein, Wohnmobile verboten, Parkhaus oder Tiefgarage ohne Höhenangabe). Private Plätze fehlen, sehr kleine (bis 4 Stellplätze) stehen hinten.
+- **Abfrage** bei Bedarf: eine Overpass-Abfrage beim Öffnen eines Ziels, Umkreis 1,5 km (die Ziel-Koordinaten sind teils grob), auf Wunsch 4 km. Gesendet werden nur Koordinaten und Umkreis. Nichts wird gespeichert; das Ergebnis bleibt nur für die Sitzung im Browser.
+- **Schalter** „zeigen“ in der Ortskarte: aus = keine Abfrage, keine Marker (gilt für alle Ziele, gespeichert im Browser).
+- Code: `shared/src/parking.ts` (Abfrage, Bewertung), `app/src/parking.tsx` (Laden, Liste).
+
 ## Park4Night-Daten
 
 Park4Night hat keine offizielle API, und die Nutzungsbedingungen erlauben kein Kopieren der Datenbank. Trippa speichert pro Platz die ID, den Link und nur die für eure Planung nötigen Merkmale, abgerufen einzeln und bei Bedarf. Kein Massenimport, keine Beschreibungen oder Fotos.

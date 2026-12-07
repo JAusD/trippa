@@ -460,3 +460,29 @@ button.vehicle:hover { border-style: solid; }
 .list li.section-head.none { border-left-color: var(--route); color: var(--route); cursor: default; }
 .field-hint.ok { color: #3d7a3d; }
 .section-issues { display: flex; flex-direction: column; gap: 2px; }
+
+/* Parkplätze bei Sehenswürdigkeiten: Quadrat mit „P“, Farbe = Eignung fürs Fahrzeug */
+.mk-park { width: 20px; height: 20px; border-radius: 4px; background: var(--pc, #2a63a8); border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center; color: #fff; font: 700 12px/1 var(--body); }
+.mk-park:hover { scale: 1.15; }
+.mk-park.fit-wohnmobil { --pc: #1f6b3d; }
+.mk-park.fit-moeglich { --pc: #2a63a8; }
+.mk-park.fit-nein { --pc: #8a8f94; opacity: .75; width: 16px; height: 16px; font-size: 10px; }
+.mk-park.act { box-shadow: 0 0 0 3px var(--route); scale: 1.2; }
+.zfar .mk-park { display: none; }
+.park-block { margin: 12px 0; }
+.park-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.park-toggle { font-size: 12px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.park-list { list-style: none; margin: 6px 0; padding: 0; }
+.park-row { display: flex; align-items: flex-start; gap: 8px; padding: 5px 4px; border-radius: 4px; cursor: pointer; font-size: 13px; }
+.park-row:hover, .park-row.act { background: rgba(42,99,168,.08); }
+.park-row a { margin-left: auto; font-size: 11px; }
+.park-p { flex: none; width: 18px; height: 18px; border-radius: 3px; color: #fff; font: 700 11px/18px var(--body); text-align: center; background: #2a63a8; }
+.park-p.fit-wohnmobil { background: #1f6b3d; }
+.park-p.fit-nein { background: #8a8f94; }
+.park-main { display: flex; flex-wrap: wrap; column-gap: 4px; }
+.park-dist { color: var(--ink-2); }
+.park-fit { color: var(--ink-2); }
+.park-facts { flex-basis: 100%; font-size: 12px; color: var(--ink-2); }
+.park-row.fit-nein b { font-weight: 600; color: var(--ink-2); }
+.park-actions { gap: 6px; flex-wrap: wrap; }
+.park-label { color: inherit; margin: 0; }

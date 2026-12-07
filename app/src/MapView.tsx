@@ -8,6 +8,8 @@ import { iconSvg } from "./icons";
 import { PROVIDERS } from "./providers";
 import { PRIO_RADIUS, type Selection, type Tab } from "./model";
 import type { DiffSection, RouteLine } from "./routes";
+import type { ParkingState } from "./parking";
+import { PARKING_FIT_LABEL, fmtDistance } from "@trippa/shared/browser";
 
 interface Props {
   bundle: TripBundle;
@@ -33,6 +35,8 @@ interface Props {
   /** Klick auf eine Engstelle; activeDiff hebt die geöffnete hervor. */
   onDiffClick?: (day: number, id: string) => void;
   activeDiff?: string | null;
+  /** Parkplätze der gewählten Sehenswürdigkeit. */
+  parking?: ParkingState;
 }
 
 // Vite bündelt maplibre-gl um; den Worker daher ausdrücklich angeben.
@@ -42,7 +46,7 @@ const ROUTE = "#c8102e";
 const STAY_GREEN = "#1f6b3d";
 const WARN = "#d97f00";
 
-export function MapView({ bundle, scope = "", pois, stays, tab, selection, providerId, onSelect, onProviderError, picking, onMapClick, draftPos, routeLines, sketchDays, diffs, onDiffClick, activeDiff }: Props) {
+export function MapView({ bundle, scope = "", pois, stays, tab, selection, providerId, onSelect, onProviderError, picking, onMapClick, draftPos, routeLines, sketchDays, diffs, onDiffClick, activeDiff, parking }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
   const markers = useRef<maplibregl.Marker[]>([]);
@@ -70,7 +74,11 @@ export function MapView({ bundle, scope = "", pois, stays, tab, selection, provi
     const m = new maplibregl.Map({ container: box.current!, style: { version: 8, sources: {}, layers: [] }, center: [-4, 56.5], zoom: 5, attributionControl: { compact: true } });
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     m.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
-    const zoomClass = () => box.current?.classList.toggle("zlow", m.getZoom() < 7);
+    const zoomClass = () => {
+      box.current?.classList.toggle("zlow", m.getZoom() < 7);
+      // Parkplätze erst ab Ortsnähe, sonst liegen sie alle auf dem Ziel
+      box.current?.classList.toggle("zfar", m.getZoom() < 11);
+    };
     m.on("zoom", zoomClass);
     zoomClass();
     m.on("style.load", () => addRouteLayers(m, routeData.current, roadData.current, diffData.current));
@@ -239,6 +247,52 @@ export function MapView({ bundle, scope = "", pois, stays, tab, selection, provi
       add(el, s.lon, s.lat, { kind: "stage", day: days[0]! }, selDay && days.includes(selDay) ? s.name : undefined, 20);
     }
   }, [bundle, pois, stays, tab, selection]);
+
+  // Parkplätze der gewählten Sehenswürdigkeit: Quadrat mit „P“, Farbe = Eignung
+  const parkMarkers = useRef<maplibregl.Marker[]>([]);
+  const parkingRef = useRef(parking);
+  parkingRef.current = parking;
+  const spots = parking?.on ? parking.spots : undefined;
+  useEffect(() => {
+    const m = map.current;
+    parkMarkers.current.forEach((mk) => mk.remove());
+    parkMarkers.current = [];
+    if (!m || !spots) return;
+    for (const s of spots) {
+      const act = parking?.active === s.osm;
+      const el = document.createElement("div");
+      el.className = `mk mk-park fit-${s.fit}${act ? " act" : ""}`;
+      const tip = `${s.name ?? "Parkplatz"} · ${fmtDistance(s.distanceM)} · ${PARKING_FIT_LABEL[s.fit]}${s.fee === true ? " · kostenpflichtig" : s.fee === false ? " · kostenlos" : ""}`;
+      el.setAttribute("aria-label", tip);
+      el.innerHTML = "<b>P</b>";
+      const l = document.createElement("span");
+      l.className = act ? "mk-label" : "mk-label mk-tip";
+      l.textContent = act ? `${s.name ?? "Parkplatz"} · ${fmtDistance(s.distanceM)}` : tip;
+      el.appendChild(l);
+      el.addEventListener("click", (e) => { e.stopPropagation(); parkingRef.current?.setActive(s.osm); });
+      const outer = document.createElement("div");
+      outer.className = "mk-anchor";
+      outer.appendChild(el);
+      outer.style.zIndex = act ? "28" : s.fit === "nein" ? "4" : "8";
+      parkMarkers.current.push(new maplibregl.Marker({ element: outer }).setLngLat([s.lon, s.lat]).addTo(m));
+    }
+  }, [spots, parking?.active]);
+
+  // „Auf der Karte zeigen“ bzw. Klick auf einen Parkplatz in der Liste
+  useEffect(() => {
+    const m = map.current, p = parkingRef.current;
+    if (!m || !p?.fitTick || !p.spots) return;
+    const poi = bundle.pois.find((x) => x.id === p.poiId);
+    const one = p.spots.find((s) => s.osm === p.active);
+    if (one) { m.flyTo({ center: [one.lon, one.lat], zoom: Math.max(m.getZoom(), 16), duration: 600 }); return; }
+    const b = new LngLatBounds();
+    if (poi) b.extend([poi.lon, poi.lat]);
+    // passende Plätze, sonst alle
+    const shown = p.spots.some((s) => s.fit !== "nein") ? p.spots.filter((s) => s.fit !== "nein") : p.spots;
+    shown.slice(0, 12).forEach((s) => b.extend([s.lon, s.lat]));
+    if (!b.isEmpty()) m.fitBounds(b, { padding: 60, maxZoom: 16, duration: 600 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [parking?.fitTick]);
 
   // Bearbeiten: Klickmodus und Markierung der bearbeiteten Position
   useEffect(() => { box.current?.classList.toggle("picking", !!picking); }, [picking]);
