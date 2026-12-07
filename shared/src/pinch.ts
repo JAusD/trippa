@@ -46,6 +46,21 @@ export const osmLink = ([lat, lon]: [number, number]) => `https://www.openstreet
 export const googleMapsLink = ([lat, lon]: [number, number]) => `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(5)},${lon.toFixed(5)}`;
 
 /**
+ * Auftrag an Claude (mit dem trippa-MCP-Server), offene Engstellen-Recherchen zu erledigen.
+ * Gleicher Wortlaut für die MCP-Vorlage, den Kopier-Knopf der App und den Recherche-Wächter.
+ * Mit checkIds nur diese Aufträge.
+ */
+export function pinchResearchAsk(tripId?: string, checkIds: string[] = []): string {
+  const which = tripId ? `der Reise ${tripId}` : "aller Reisen (zuerst list_trips)";
+  const only = checkIds.length ? ` Bearbeite nur diese Aufträge (checkId): ${checkIds.join(", ")}.` : "";
+  return `Erledige mit dem trippa-MCP-Server die offenen Engstellen-Recherchen ${which}.${only} ` +
+    "1. list_pinch_checks mit status=offen aufrufen. 2. Für jeden Auftrag mit der Websuche den Grund suchen, warum die schwere Route den Abschnitt meidet " +
+    "(Brücken mit Gewichtsgrenze, Höhen-/Längen-/Breitenbeschränkungen, Lkw-Verbote, Baustellen, Sperrungen; Straßen in roads, Koordinaten mid, OSM-Befund in osm). " +
+    "3. Ergebnis mit answer_pinch_check eintragen: kurze deutsche Zusammenfassung, Ursache, ob es unser Fahrzeug betrifft, Gültigkeit und Quellen-Links. " +
+    "Lässt sich der Grund nicht klären, trotzdem mit cause unklar antworten und sagen, was geprüft wurde. Zum Schluss eine kurze Übersicht der Ergebnisse geben.";
+}
+
+/**
  * Vereinfacht einen Abschnitt für die Abfrage: Douglas-Peucker mit 10 m Toleranz (Kurven bleiben erhalten),
  * danach höchstens n Punkte, gleichmäßig verteilt. Anfang und Ende bleiben.
  */

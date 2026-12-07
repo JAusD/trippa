@@ -10,7 +10,7 @@ Stand: **Phase 2, Fundament**. Datenmodell, Firestore-Anbindung, MCP-Server und 
 | --- | --- |
 | `shared/` | Datenmodell (Zod), Kategorien mit Farben und Icons, Speicherschicht (Firestore und JSON-Dateien), KML-Export |
 | `mcp/` | MCP-Server mit Werkzeugen für KI-Agenten |
-| `tools/` | Import der Schottland-2027-Routenkarte, Sicherung |
+| `tools/` | Import der Schottland-2027-Routenkarte, Sicherung, Recherche-Wächter |
 | `app/` | Desktop-App (Tauri 2, React, MapLibre), ab Phase 3 |
 | `docs/` | Anleitungen |
 
@@ -93,6 +93,10 @@ Zusammen mit dem [park4night-MCP](https://github.com/JAusD/park4night-mcp) kann 
 | `create_trip`, `update_trip` | Reise anlegen (auch mit Vorlage `copyFrom`), Fahrzeugprofile, Abschnitte, Mitglieder, Kategorien ändern |
 | `set_section`, `delete_section` | Abschnitt (Zeitraum) anlegen, ändern oder löschen; liegt er vor oder nach der Reise, wird sie länger |
 | `export_kml` | KML für Google My Maps |
+
+### Recherche-Wächter
+
+Recherche-Aufträge aus der App (Engstellen, Landesinfo) erledigt Claude von selbst, wenn auf einem Rechner der Wächter läuft: `npm run watcher`. Er beobachtet die Reisen und startet je neuem Auftrag Claude Code (`claude -p`) mit dem trippa-MCP-Server, über das Claude-Abo. Die App schreibt nur Aufträge und liest Antworten, der Abarbeiter ist austauschbar. Einrichtung als Hintergrunddienst auf dem Mac und der Weg zum Betrieb ohne eigenen Rechner: [Recherche-Wächter](docs/recherche-waechter.md).
 
 ## Reisen, Abschnitte und Fahrzeugprofile
 

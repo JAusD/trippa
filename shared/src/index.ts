@@ -16,3 +16,4 @@ export * from "./country-geo.js";
 export * from "./country-research.js";
 export * from "./advisory.js";
 export * from "./tasks.js";
+export * from "./research-jobs.js";

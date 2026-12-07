@@ -14,6 +14,7 @@
     "typecheck": "tsc -p shared && tsc -p mcp --noEmit && tsc -p tools --noEmit",
     "import:schottland": "node tools/dist/import-schottland.js",
     "backup": "node tools/dist/backup.js",
+    "watcher": "node tools/dist/research-watcher.js",
     "mcp": "node mcp/dist/main.js",
     "app": "npm run build -w shared && npm run dev -w app"
   },
