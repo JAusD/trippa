@@ -214,6 +214,12 @@ export const PinchCheck = z.object({
   }).optional(),
 });
 
+/**
+ * Quelle der Parkplatzsuche (shared/src/parking.ts): auto = OpenStreetMap, bei Ausfall Google;
+ * osm = nur OpenStreetMap; google = nur Google Places (kostet je Abfrage).
+ */
+export const ParkingSource = z.enum(["auto", "osm", "google"]);
+
 /** Routing-Anbieter (Liste und Beschreibung in shared/src/routing.ts). */
 export const RouteProvider = z.enum(["stadia", "here", "google"]);
 
@@ -242,6 +248,8 @@ export const TripSection = z.object({
   routeProviders: z.array(RouteProvider).min(1).optional(),
   /** Bevorzugte Quellen für Übernachtungsplätze (Hinweis für die Suche, z. B. über den MCP-Server). */
   staySources: z.array(SourceKind).min(1).optional(),
+  /** Quelle der Parkplatzsuche in diesem Abschnitt; ohne Angabe wie die Reise. */
+  parkingSource: ParkingSource.optional(),
   note: z.string().optional(),
 });
 
@@ -298,6 +306,8 @@ export const Trip = Meta.extend({
   defaultVehicleId: z.string().optional(),
   members: z.array(z.string()).default([]),
   defaultMap: z.string().default("google"),
+  /** Quelle der Parkplatzsuche; ohne Angabe „auto“ (OpenStreetMap, bei Ausfall Google). */
+  parkingSource: ParkingSource.optional(),
   /** Abschnitte der Reise (z. B. je Land) mit eigener Karte und eigenen Datenquellen; leer = keine Unterteilung. */
   sections: z.array(TripSection).default([]),
   /** Aufgaben der Reise (eigene und abgehakte aus der Landesinfo). */
@@ -407,6 +417,7 @@ export type VehicleProfile = z.infer<typeof VehicleProfile>;
 export type Trip = z.infer<typeof Trip>;
 export type Pet = z.infer<typeof Pet>;
 export type TripSection = z.infer<typeof TripSection>;
+export type ParkingSource = z.infer<typeof ParkingSource>;
 export type TripTask = z.infer<typeof TripTask>;
 export type Stage = z.infer<typeof Stage>;
 export type StageRoute = z.infer<typeof StageRoute>;

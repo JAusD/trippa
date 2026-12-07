@@ -242,3 +242,9 @@ function box(pts: [number, number][]): { s: number; n: number; w: number; e: num
   return { s: s - dLa, n: n + dLa, w: w - dLo, e: e + dLo };
 }
 
+
+/** Quelle der Parkplatzsuche an einem Tag: Abschnitt, sonst Reise, sonst „auto“ (OpenStreetMap, bei Ausfall Google). */
+export function parkingSourceFor(trip: Pick<Trip, "startDate" | "sections"> & { parkingSource?: Trip["parkingSource"] }, at?: { day: number; date?: string }): NonNullable<Trip["parkingSource"]> {
+  const own = at ? sectionOf(trip, at)?.parkingSource : undefined;
+  return own ?? trip.parkingSource ?? "auto";
+}

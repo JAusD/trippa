@@ -259,7 +259,7 @@ export function MapView({ bundle, scope = "", pois, stays, tab, selection, provi
     parkMarkers.current = [];
     if (!m || !spots) return;
     for (const s of spots) {
-      const act = parking?.active === s.osm;
+      const act = parking?.active === s.id;
       const el = document.createElement("div");
       el.className = `mk mk-park fit-${s.fit}${act ? " act" : ""}`;
       const tip = `${s.name ?? "Parkplatz"} · ${fmtDistance(s.distanceM)} · ${PARKING_FIT_LABEL[s.fit]}${s.fee === true ? " · kostenpflichtig" : s.fee === false ? " · kostenlos" : ""}`;
@@ -269,7 +269,7 @@ export function MapView({ bundle, scope = "", pois, stays, tab, selection, provi
       l.className = act ? "mk-label" : "mk-label mk-tip";
       l.textContent = act ? `${s.name ?? "Parkplatz"} · ${fmtDistance(s.distanceM)}` : tip;
       el.appendChild(l);
-      el.addEventListener("click", (e) => { e.stopPropagation(); parkingRef.current?.setActive(s.osm); });
+      el.addEventListener("click", (e) => { e.stopPropagation(); parkingRef.current?.setActive(s.id); });
       const outer = document.createElement("div");
       outer.className = "mk-anchor";
       outer.appendChild(el);
@@ -283,7 +283,7 @@ export function MapView({ bundle, scope = "", pois, stays, tab, selection, provi
     const m = map.current, p = parkingRef.current;
     if (!m || !p?.fitTick || !p.spots) return;
     const poi = bundle.pois.find((x) => x.id === p.poiId);
-    const one = p.spots.find((s) => s.osm === p.active);
+    const one = p.spots.find((s) => s.id === p.active);
     if (one) { m.flyTo({ center: [one.lon, one.lat], zoom: Math.max(m.getZoom(), 16), duration: 600 }); return; }
     const b = new LngLatBounds();
     if (poi) b.extend([poi.lon, poi.lat]);

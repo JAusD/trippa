@@ -1,5 +1,5 @@
 import { distanceKm } from "./geo.js";
-import { overpassFetch, parseMeters, type OverpassElement, type OverpassOptions } from "./pinch.js";
+import { OVERPASS_URLS, osmLink, overpassFetch, parseMeters, type OverpassElement, type OverpassOptions } from "./pinch.js";
 import type { Vehicle } from "./schema.js";
 
 /**
@@ -16,9 +16,15 @@ export const PARKING_RADIUS_WIDE_M = 4000;
 /** wohnmobil = ausdrücklich für Wohnmobile; moeglich = keine Beschränkung bekannt; nein = passt nicht. */
 export type ParkingFit = "wohnmobil" | "moeglich" | "nein";
 
+/** Quelle der Parkplätze: OpenStreetMap (Overpass, kostenlos) oder Google Places (kostet je Abfrage). */
+export type ParkingProvider = "osm" | "google";
+
 export interface ParkingSpot {
-  /** OSM-Objekt, z. B. „way/123“. */
-  osm: string;
+  /** Eindeutige ID: OSM-Objekt wie „way/123“ oder „google/<Place-ID>“. */
+  id: string;
+  source: ParkingProvider;
+  /** Link zum Eintrag (OpenStreetMap bzw. Google Maps). */
+  link: string;
   lat: number;
   lon: number;
   name?: string;
@@ -30,6 +36,8 @@ export interface ParkingSpot {
   /** Gebühr: true = kostenpflichtig, false = kostenlos, undefined = unbekannt. */
   fee?: boolean;
   capacity?: number;
+  /** Öffnungszeiten je Wochentag (nur Google, auf Deutsch). */
+  hours?: string[];
 }
 
 const de = (n: number) => (Math.round(n * 100) / 100).toLocaleString("de-DE");
@@ -109,7 +117,7 @@ export function parseParking(elements: OverpassElement[], at: { lat: number; lon
     // sehr kleine Plätze (Parkbuchten) reichen selten für ein Wohnmobil
     if (a.fit === "moeglich" && Number.isFinite(cap) && cap > 0 && cap <= SMALL) notes.push("sehr klein");
     out.push({
-      osm: `${el.type}/${el.id}`, lat, lon,
+      id: `${el.type}/${el.id}`, source: "osm", link: osmLink([lat, lon]), lat, lon,
       ...(t.name ? { name: t.name } : {}),
       distanceM: Math.round(distanceKm(at.lat, at.lon, lat, lon) * 1000),
       fit: a.fit, notes,
@@ -148,3 +156,153 @@ export const PARKING_FIT_LABEL: Record<ParkingFit, string> = {
   moeglich: "Parkplatz, keine Beschränkung eingetragen",
   nein: "passt nicht",
 };
+
+// ---------- Google Places (zweite Quelle, wenn OpenStreetMap nicht antwortet) ----------
+
+/**
+ * Preis einer Google-Abfrage: Places API (New) „Nearby Search Enterprise + Atmosphere“ (wegen parkingOptions für
+ * die Gebühr), 40 US-$ je 1000 Abfragen, die ersten 1000 im Monat frei. Geprüft am 07.12.2026 auf
+ * https://developers.google.com/maps/billing-and-pricing/pricing – bei Änderungen hier anpassen.
+ */
+export const GOOGLE_PARKING_PRICE = { usd: 0.04, freePerMonth: 1000, sku: "Nearby Search Enterprise + Atmosphere", checked: "2026-12-07" };
+
+/** Felder der Google-Abfrage (bestimmen den Preis, siehe GOOGLE_PARKING_PRICE). */
+export const GOOGLE_PARKING_FIELDS = [
+  "places.id", "places.displayName", "places.location", "places.types", "places.primaryType", "places.googleMapsUri",
+  "places.businessStatus", "places.regularOpeningHours", "places.parkingOptions",
+].join(",");
+
+/** Google-Ortstypen für Parkplätze (Places API, Tabelle A). */
+export const GOOGLE_PARKING_TYPES = ["parking", "parking_lot", "parking_garage"];
+
+/** Anfrage an Nearby Search (New): höchstens 20 Treffer, nach Entfernung. */
+export function googleParkingRequest(lat: number, lon: number, radiusM = PARKING_RADIUS_M) {
+  return {
+    includedTypes: GOOGLE_PARKING_TYPES, maxResultCount: 20, rankPreference: "DISTANCE", languageCode: "de",
+    locationRestriction: { circle: { center: { latitude: Number(lat.toFixed(6)), longitude: Number(lon.toFixed(6)) }, radius: Math.min(50000, Math.round(radiusM)) } },
+  };
+}
+
+export interface GooglePlace {
+  id: string;
+  displayName?: { text?: string };
+  location?: { latitude: number; longitude: number };
+  types?: string[];
+  primaryType?: string;
+  googleMapsUri?: string;
+  businessStatus?: string;
+  regularOpeningHours?: { weekdayDescriptions?: string[]; periods?: { open?: { day?: number; hour?: number; minute?: number }; close?: unknown }[] };
+  parkingOptions?: Partial<Record<"freeParkingLot" | "paidParkingLot" | "freeStreetParking" | "paidStreetParking" | "valetParking" | "freeGarageParking" | "paidGarageParking", boolean>>;
+}
+
+const CAMPER_NAME = /wohnmobil|reisemobil|camper|motorhome|motor home|\brv\b|aire|stellplatz|coach/i;
+const GARAGE_NAME = /parkhaus|tiefgarage|multi[- ]?stor(e?y|ey)|underground|parkdeck/i;
+
+/** Rund um die Uhr: ein Zeitraum ab Sonntag 0 Uhr ohne Ende (so meldet Google 24/7). */
+const always = (h: GooglePlace["regularOpeningHours"]) =>
+  !!h?.periods?.length && h.periods.length === 1 && !h.periods[0]!.close && (h.periods[0]!.open?.hour ?? 0) === 0;
+
+/**
+ * Bewertet einen Google-Ort. Google kennt keine Höhen- oder Längenbegrenzung und keine Wohnmobil-Freigabe;
+ * Parkhäuser gelten deshalb als ungeeignet, sonst „keine Beschränkung bekannt“ mit ehrlichem Hinweis.
+ */
+export function assessGoogleParking(p: GooglePlace, v: Vehicle): { fit: ParkingFit; notes: string[] } | undefined {
+  if (p.businessStatus === "CLOSED_PERMANENTLY") return undefined;
+  const name = p.displayName?.text ?? "";
+  const types = new Set([...(p.types ?? []), ...(p.primaryType ? [p.primaryType] : [])]);
+  const notes: string[] = [];
+  if (p.businessStatus === "CLOSED_TEMPORARILY") notes.push("vorübergehend geschlossen");
+  const garage = p.primaryType === "parking_garage" || (!types.has("parking_lot") && types.has("parking_garage")) || GARAGE_NAME.test(name);
+  if (garage) return { fit: "nein", notes: [`Parkhaus, Einfahrt meist zu niedrig (Höhe bei Google nicht angegeben, Fahrzeug ${de(v.heightM)} m)`, ...notes] };
+  if (CAMPER_NAME.test(name)) return { fit: "wohnmobil", notes: ["laut Name für Wohnmobile", "Höhe und Länge bei Google nicht bekannt", ...notes] };
+  return { fit: "moeglich", notes: ["Höhe und Länge bei Google nicht bekannt", ...notes] };
+}
+
+/** Gebühr aus parkingOptions; nur eindeutige Angaben zählen. */
+function googleFee(o: GooglePlace["parkingOptions"]): boolean | undefined {
+  if (!o) return undefined;
+  const paid = o.paidParkingLot || o.paidGarageParking || o.paidStreetParking;
+  const free = o.freeParkingLot || o.freeGarageParking || o.freeStreetParking;
+  return paid && !free ? true : free && !paid ? false : undefined;
+}
+
+/** Liest die Google-Antwort im selben Format wie die OSM-Treffer. */
+export function parseGoogleParking(places: GooglePlace[], at: { lat: number; lon: number }, v: Vehicle): ParkingSpot[] {
+  const out: ParkingSpot[] = [];
+  for (const p of places) {
+    if (!p.id || !p.location) continue;
+    const a = assessGoogleParking(p, v);
+    if (!a) continue;
+    const lat = p.location.latitude, lon = p.location.longitude;
+    const fee = googleFee(p.parkingOptions);
+    const h = p.regularOpeningHours;
+    const notes = [...a.notes];
+    if (always(h)) notes.push("rund um die Uhr geöffnet");
+    else if (h?.weekdayDescriptions?.length) notes.push("Öffnungszeiten beachten");
+    out.push({
+      id: `google/${p.id}`, source: "google",
+      link: p.googleMapsUri ?? `https://www.google.com/maps/search/?api=1&query=${lat},${lon}&query_place_id=${p.id}`,
+      lat, lon, ...(p.displayName?.text ? { name: p.displayName.text } : {}),
+      distanceM: Math.round(distanceKm(at.lat, at.lon, lat, lon) * 1000),
+      fit: a.fit, notes,
+      ...(fee !== undefined ? { fee } : {}),
+      ...(!always(h) && h?.weekdayDescriptions?.length ? { hours: h.weekdayDescriptions } : {}),
+    });
+  }
+  return out.sort((a, b) => rank(a) - rank(b) || a.distanceM - b.distanceM);
+}
+
+/** Sucht Parkplätze über Google Places. Gesendet werden nur Koordinaten, Umkreis und die Ortstypen. */
+export async function findParkingGoogle(o: { lat: number; lon: number; vehicle: Vehicle; radiusM?: number; key?: string; fetch?: OverpassOptions["fetch"]; signal?: AbortSignal }): Promise<ParkingSpot[]> {
+  if (!o.key) throw new Error("Google: kein API-Schlüssel hinterlegt (App: VITE_GOOGLE_MAPS_KEY mit freigeschalteter Places API (New)).");
+  const f = o.fetch ?? (globalThis.fetch as unknown as NonNullable<OverpassOptions["fetch"]>);
+  const r = await f("https://places.googleapis.com/v1/places:searchNearby", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": o.key, "X-Goog-FieldMask": GOOGLE_PARKING_FIELDS },
+    body: JSON.stringify(googleParkingRequest(o.lat, o.lon, o.radiusM)),
+    ...(o.signal ? { signal: o.signal } : {}),
+  });
+  if (!r.ok) {
+    const t = await r.text().catch(() => "");
+    let msg = t;
+    try { msg = JSON.parse(t)?.error?.message ?? t; } catch { /* Text */ }
+    if (r.status === 403) throw new Error(`Google Places: Zugriff verweigert. Ist die „Places API (New)“ für den Schlüssel freigeschaltet? (${msg.slice(0, 160)})`);
+    throw new Error(`Google Places: Fehler ${r.status} ${msg.slice(0, 160)}`);
+  }
+  const j = await r.json();
+  return parseGoogleParking(j.places ?? [], o, o.vehicle);
+}
+
+export const PARKING_SOURCE_LABEL: Record<"auto" | "osm" | "google", string> = {
+  auto: "OpenStreetMap, bei Ausfall Google",
+  osm: "nur OpenStreetMap",
+  google: "nur Google",
+};
+
+/** Wartezeit je Overpass-Server, wenn danach Google einspringen kann. */
+const AUTO_TIMEOUT_MS = 8000;
+
+export interface ParkingResult {
+  spots: ParkingSpot[];
+  source: ParkingProvider;
+  /** Warum Google statt OpenStreetMap gefragt wurde. */
+  fallback?: string;
+}
+
+/**
+ * Parkplatzsuche mit gewählter Quelle. „auto“ fragt OpenStreetMap (zwei Server, je 8 s) und bei Ausfall Google,
+ * sofern ein Schlüssel da ist; ohne Schlüssel verhält es sich wie „osm“.
+ */
+export async function searchParking(o: {
+  lat: number; lon: number; vehicle: Vehicle; radiusM?: number; source: "auto" | "osm" | "google"; googleKey?: string;
+} & OverpassOptions): Promise<ParkingResult> {
+  if (o.source === "google") return { spots: await findParkingGoogle({ ...o, key: o.googleKey }), source: "google" };
+  if (o.source === "osm" || !o.googleKey) return { spots: await findParking(o), source: "osm" };
+  try {
+    return { spots: await findParking({ ...o, urls: o.urls ?? OVERPASS_URLS.slice(0, 2), timeoutMs: o.timeoutMs ?? AUTO_TIMEOUT_MS }), source: "osm" };
+  } catch (e) {
+    if (o.signal?.aborted) throw e;
+    const why = e instanceof Error ? e.message : String(e);
+    return { spots: await findParkingGoogle({ ...o, key: o.googleKey }), source: "google", fallback: why };
+  }
+}

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  DEFAULT_ROUTE_PREFS, ROUTE_PROVIDERS, PROVIDER_INFO, SourceKind, defaultVehicle, deleteSection, deleteVehicle, newTrip, patchTrip,
+  DEFAULT_ROUTE_PREFS, ROUTE_PROVIDERS, PROVIDER_INFO, SourceKind, ParkingSource, PARKING_SOURCE_LABEL, defaultVehicle, deleteSection, deleteVehicle, newTrip, patchTrip,
   prefsText, putSection, putVehicle, sectionDayText, sectionsOf, stageVehicle, vehicleTemplate,
   applyChanges, deletePet, putPet, tripPets, type Pet, restSectionName, sectionMoves, sectionMovesText, sectionIssues, sectionDays, isHandover, dateRangeText, daysBetween, plusDays,
   type Change, type RoutePrefs, type RouteProviderId, type Trip, type TripBundle, type TripSection, type VehicleProfile,
@@ -129,14 +129,15 @@ function EditTripForm(p: Props & { bundle: TripBundle }) {
   const [start, setStart] = useState(t.startDate);
   const [end, setEnd] = useState(t.endDate);
   const [note, setNote] = useState(t.note ?? "");
+  const [parking, setParking] = useState<ParkingSource>(t.parkingSource ?? "auto");
   const [err, setErr] = useState<string>();
   const [confirm, setConfirm] = useState(false);
-  const dirty = name !== t.name || start !== t.startDate || end !== t.endDate || note !== (t.note ?? "");
+  const dirty = name !== t.name || start !== t.startDate || end !== t.endDate || note !== (t.note ?? "") || parking !== (t.parkingSource ?? "auto");
   async function save() {
     let c: Change;
     try {
       if (!name.trim()) throw new Error("Bitte einen Namen eingeben.");
-      c = patchTrip(p.bundle, { name: name.trim(), startDate: start, endDate: end, note: note.trim() || undefined }, p.by);
+      c = patchTrip(p.bundle, { name: name.trim(), startDate: start, endDate: end, note: note.trim() || undefined, parkingSource: parking }, p.by);
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return; }
     setErr(undefined);
     await p.onCommit([c]);
@@ -151,6 +152,11 @@ function EditTripForm(p: Props & { bundle: TripBundle }) {
         <Field label="Ende"><input type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} /></Field>
       </div>
       <Field label="Notiz"><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+      <Field label="Parkplatzsuche" hint="bei Sehenswürdigkeiten; Abschnitte können abweichen">
+        <select value={parking} onChange={(e) => setParking(e.target.value as ParkingSource)}>
+          {ParkingSource.options.map((x) => <option key={x} value={x}>{PARKING_SOURCE_LABEL[x]}</option>)}
+        </select>
+      </Field>
       <p className="field-hint">Ein neuer Beginn verschiebt die Daten der Etappen nicht.</p>
       {err && <div className="form-error">{err}</div>}
       <div className="form-actions">
@@ -175,12 +181,13 @@ function EditTripForm(p: Props & { bundle: TripBundle }) {
 
 type SectionValues = {
   id?: string; name: string; startDate: string; endDate: string; countries: string; map: string;
-  routeProviders: RouteProviderId[]; staySources: TripSection["staySources"];
+  routeProviders: RouteProviderId[]; staySources: TripSection["staySources"]; parkingSource: string;
 };
 
 const toSectionValues = (s: Partial<TripSection> & { startDate: string; endDate: string }): SectionValues => ({
   id: s.id, name: s.name ?? "", startDate: s.startDate, endDate: s.endDate, countries: (s.countries ?? []).join(", "),
   map: s.map ?? "", routeProviders: [...(s.routeProviders ?? [])], staySources: [...(s.staySources ?? [])],
+  parkingSource: s.parkingSource ?? "",
 });
 
 const fmtDay = (iso: string) => `${fmtDate(iso)} ${iso.slice(0, 4)}`;
@@ -221,6 +228,7 @@ function SectionsPane(p: Props & { bundle: TripBundle }) {
                 Karte: {s.map ? MAP_LABELS.find(([id]) => id === s.map)?.[1] ?? s.map : "wie Reise"}
                 {" · "}Routing: {s.routeProviders?.length ? s.routeProviders.map((x) => PROVIDER_INFO[x].label).join(", ") : "alle"}
                 {s.staySources?.length ? ` · Plätze: ${s.staySources.join(", ")}` : ""}
+                {s.parkingSource ? ` · Parkplätze: ${PARKING_SOURCE_LABEL[s.parkingSource]}` : ""}
               </div>
             </div>
             {p.canEdit && <button className="btn ghost small">Bearbeiten</button>}
@@ -246,6 +254,7 @@ function SectionForm(p: Props & { bundle: TripBundle; v: SectionValues; onChange
     ...(v.map ? { map: v.map } : {}),
     routeProviders: v.routeProviders.length ? v.routeProviders : undefined,
     staySources: v.staySources?.length ? v.staySources : undefined,
+    ...(v.parkingSource ? { parkingSource: v.parkingSource as ParkingSource } : {}),
   }, p.by);
 
   // Vorschau: was sich beim Speichern ändert, oder warum es nicht geht
@@ -317,6 +326,12 @@ function SectionForm(p: Props & { bundle: TripBundle; v: SectionValues; onChange
             </label>
           ))}
         </div>
+      </Field>
+      <Field label="Parkplatzsuche" hint="bei Sehenswürdigkeiten">
+        <select value={v.parkingSource} onChange={(e) => set({ parkingSource: e.target.value })}>
+          <option value="">wie die Reise ({PARKING_SOURCE_LABEL[b.trip.parkingSource ?? "auto"]})</option>
+          {ParkingSource.options.map((x) => <option key={x} value={x}>{PARKING_SOURCE_LABEL[x]}</option>)}
+        </select>
       </Field>
       <Field label="Quellen für Plätze" hint={v.staySources?.length ? "bevorzugt bei der Suche (KI-Agent)" : "keine gewählt = alle"}>
         <div className="row wrap">

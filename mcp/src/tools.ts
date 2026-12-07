@@ -466,6 +466,7 @@ export const TOOLS = [
       map: z.string().optional().describe("Karte der App: google, google-sat, osm, hell, topo"),
       routeProviders: z.array(z.enum(ROUTE_PROVIDERS)).optional(),
       staySources: z.array(z.enum(["park4night", "ioverlander", "eigene", "andere"])).optional(),
+      parkingSource: z.enum(["auto", "osm", "google"]).optional().describe("Quelle der Parkplatzsuche der App: auto (OpenStreetMap, bei Ausfall Google), osm, google; ohne Angabe wie die Reise"),
       note: z.string().optional(),
     },
     async run(ctx, { tripId: tid, ...f }) {
