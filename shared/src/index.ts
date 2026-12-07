@@ -9,3 +9,4 @@ export * from "./config.js";
 export * from "./edit.js";
 export * from "./routing.js";
 export * from "./pinch.js";
+export * from "./sections.js";

@@ -1,4 +1,7 @@
-import { defaultVehicle, planPoi, prefsText, setNight, setStageVehicle, stageVehicle, type Change, type Poi, type Stage, type Stay, type TripBundle } from "@trippa/shared/browser";
+import {
+  defaultVehicle, planPoi, prefsText, sectionDayText, sectionOf, sectionsOf, setNight, setStageVehicle, stageVehicle,
+  type Change, type Poi, type Stage, type Stay, type TripBundle, type TripSection,
+} from "@trippa/shared/browser";
 import { Editor, type Draft } from "./Editor";
 import { Icon } from "./icons";
 import {
@@ -25,6 +28,9 @@ export interface Props {
   edit?: EditApi;
   /** Routen-Einstellungen; erscheinen im Tab „Etappen“ (bei geschlossener Leiste als Overlay). */
   routePanel?: React.ReactNode;
+  /** Gezeigter Abschnitt (null = gesamte Reise); `bundle` ist dann nur sein Ausschnitt. */
+  section?: TripSection | null;
+  onSection?: (id: string | null) => void;
 }
 
 export interface EditApi {
@@ -62,7 +68,17 @@ export function Sidebar(p: Props) {
     <aside className="side">
       <div className="trip-head">
         <h1>{bundle.trip.name}</h1>
-        <div className="sub">{fmtDate(bundle.trip.startDate)} – {fmtDate(bundle.trip.endDate)} · {bundle.stages.length} Etappen</div>
+        {p.section ? (
+          <div className="sub">
+            <b>{p.section.name}</b>{p.section.countries.length > 0 ? ` (${p.section.countries.join(", ")})` : ""} · {sectionDayText(bundle, p.section.id)}
+            {p.onSection && <> · <button className="link-btn" onClick={() => p.onSection!(null)}>ganze Reise zeigen</button></>}
+          </div>
+        ) : (
+          <div className="sub">
+            {fmtDate(bundle.trip.startDate)} – {fmtDate(bundle.trip.endDate)} · {bundle.stages.length} Etappen
+            {sectionsOf(bundle.trip).length > 0 ? ` · ${sectionsOf(bundle.trip).length} Abschnitte` : ""}
+          </div>
+        )}
       </div>
       <nav className="tabs">
         <TabBtn t="days" cur={tab} onTab={p.onTab} label="Etappen" n={bundle.stages.length} />
@@ -79,7 +95,7 @@ export function Sidebar(p: Props) {
         ) : tab === "days" ? (
           <>
             {p.routePanel}
-            <DayList bundle={bundle} onSelect={p.onSelect} />
+            <DayList bundle={bundle} onSelect={p.onSelect} onSection={p.section ? undefined : p.onSection} />
             {ed && <button className="btn ghost add-btn" onClick={ed.onNewStage} disabled={ed.busy}>+ Etappe anhängen</button>}
           </>
         ) : tab === "pois" ? (
@@ -118,12 +134,25 @@ function TabBtn({ t, cur, onTab, label, n }: { t: Tab; cur: Tab; onTab: (t: Tab)
 
 /* ---------- Listen ---------- */
 
-function DayList({ bundle, onSelect }: { bundle: TripBundle; onSelect: (s: Selection) => void }) {
+function DayList({ bundle, onSelect, onSection }: { bundle: TripBundle; onSelect: (s: Selection) => void; onSection?: (id: string | null) => void }) {
+  /** In der Gesamtansicht: Überschrift vor der ersten Etappe jedes Abschnitts; ein Klick zeigt nur ihn. */
+  const head = (st: Stage, i: number) => {
+    if (!onSection) return null;
+    const sec = sectionOf(bundle.trip, st.day);
+    const prev = i > 0 ? sectionOf(bundle.trip, bundle.stages[i - 1]!.day) : undefined;
+    if (!sec || sec.id === prev?.id) return null;
+    return (
+      <li key={`abschnitt-${sec.id}`} className="section-head" onClick={() => onSection(sec.id)} title="Nur diesen Abschnitt zeigen">
+        <span className="grow">{sec.name}{sec.countries.length > 0 ? ` (${sec.countries.join(", ")})` : ""}</span>
+        <span className="meta">{sectionDayText(bundle, sec.id)} ›</span>
+      </li>
+    );
+  };
   return (
     <ol className="list days">
-      {bundle.stages.map((st) => {
+      {bundle.stages.flatMap((st, i) => {
         const stay = bundle.stays.find((s) => s.id === st.stayId);
-        return (
+        return [head(st, i),
           <li key={st.id} className={st.optional ? "optional" : ""} onClick={() => onSelect({ kind: "stage", day: st.day })}>
             <span className={`daynum${stay?.sizeWarning || stay?.membership ? " warn" : ""}`}>{st.day}</span>
             <div className="grow">
@@ -134,8 +163,8 @@ function DayList({ bundle, onSelect }: { bundle: TripBundle; onSelect: (s: Selec
               </div>
               {stay && <div className="meta stay-line"><Icon name="tent" size={12} /> {stay.name}</div>}
             </div>
-          </li>
-        );
+          </li>,
+        ];
       })}
     </ol>
   );

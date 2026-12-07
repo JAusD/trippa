@@ -1,5 +1,5 @@
 import {
-  Beer, Bike, Building2, CalendarCheck, Caravan, Castle, Cog, Dog, Droplet, Flower2, Landmark, Layers, MapPin,
+  Beer, Bike, Building2, CalendarCheck, Caravan, Castle, Cog, Dog, Droplet, Flag, Flower2, Landmark, Layers, MapPin,
   Mountain, PlugZap, Recycle, ScrollText, ShowerHead, SquareParking, Tent, Theater, Toilet, Tractor, Trees, Waves,
   type IconNode,
 } from "lucide";
@@ -10,7 +10,7 @@ const ICONS: Record<string, IconNode> = {
   mountain: Mountain, waves: Waves, "building-2": Building2, cog: Cog, bike: Bike,
   tent: Tent, caravan: Caravan, tractor: Tractor, beer: Beer, trees: Trees, "square-parking": SquareParking,
   "calendar-check": CalendarCheck, "plug-zap": PlugZap, droplet: Droplet, recycle: Recycle, toilet: Toilet,
-  "shower-head": ShowerHead, dog: Dog, "map-pin": MapPin, layers: Layers,
+  "shower-head": ShowerHead, dog: Dog, "map-pin": MapPin, layers: Layers, flag: Flag,
 };
 
 const attrs = (a: Record<string, unknown>) =>

@@ -7,6 +7,13 @@ import { ErrorBoundary } from "./ErrorBoundary";
 
 const de = (n: number) => n.toLocaleString("de-DE");
 
+/** Nennung der Routing-Anbieter, z. B. „Stadia Maps (© OpenStreetMap), HERE und Google“. */
+function credit(providers: (keyof typeof PROVIDER_INFO)[]): string {
+  const NAMES = { stadia: "Stadia Maps (© OpenStreetMap)", here: "HERE", google: "Google" } as const;
+  const names = [...new Set(providers)].map((p) => NAMES[p]);
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} und ${names.at(-1)}` : names[0] ?? "–";
+}
+
 interface Props {
   bundle: TripBundle;
   routes: RoutesState;
@@ -102,7 +109,8 @@ function RouteControls({ bundle, routes: r, selectedDay, canSave }: Props) {
           <p className="route-hint">
             {(multi || pref) && <><b>{v.name}</b>{st ? "" : " (Standard)"}: </>}
             {de(v.heightM)} m hoch · {de(Math.max(v.lengthM, v.lengthWithRackM ?? 0))} m lang{v.widthM ? ` · ${de(v.widthM)} m breit` : ""}{pref ? ` · ${pref}` : ""}.
-            {Number.isFinite(lightT) && <> Gestrichelt: mit {de(lightT)} t gerechnet.</>} Google rechnet als Pkw ohne Maße.
+            {Number.isFinite(lightT) && <> Gestrichelt: mit {de(lightT)} t gerechnet.</>}
+            {r.styles.some((s) => s.provider === "google") && " Google rechnet als Pkw ohne Maße."}
             {r.showDiffs && " Orange markiert: Abschnitte, die nur die leichte Route nimmt."}
           </p>
 
@@ -173,9 +181,10 @@ function RouteControls({ bundle, routes: r, selectedDay, canSave }: Props) {
           <div className="row route-actions">
             {st && <button className="btn small" disabled={!!r.progress} onClick={() => r.compute([st])}>Tag {st.day} berechnen</button>}
             <button className={`btn small${st ? " ghost" : ""}`} disabled={!!r.progress}
-              onClick={() => r.compute(bundle.stages)}>Alle Etappen berechnen</button>
+              onClick={() => r.compute(bundle.stages)}>Alle {bundle.stages.length} Etappen berechnen</button>
           </div>
-          <p className="route-hint route-credit">Routing bereitgestellt von Stadia Maps (© OpenStreetMap), HERE und Google.</p>
+          {/* Nennung nur der Anbieter, die hier gerechnet werden (ein Abschnitt kann sie einschränken). */}
+          <p className="route-hint route-credit">Routing bereitgestellt von {credit(r.styles.map((s) => s.provider))}.</p>
           {!canSave && <p className="route-hint">Nicht angemeldet: Routen werden nur angezeigt, nicht gespeichert.</p>}
           {r.errors.length > 0 && (
             <div className="route-errors" onClick={r.clearErrors} title="Klicken zum Ausblenden">

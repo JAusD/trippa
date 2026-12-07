@@ -1,15 +1,17 @@
 import { useState } from "react";
 import {
-  DEFAULT_ROUTE_PREFS, defaultVehicle, deleteVehicle, newTrip, patchTrip, prefsText, putVehicle, stageVehicle, vehicleTemplate,
-  type Change, type RoutePrefs, type Trip, type TripBundle, type VehicleProfile,
+  DEFAULT_ROUTE_PREFS, ROUTE_PROVIDERS, PROVIDER_INFO, SourceKind, defaultVehicle, deleteSection, deleteVehicle, newTrip, patchTrip,
+  prefsText, putSection, putVehicle, sectionDayText, sectionStages, sectionsOf, stageVehicle, vehicleTemplate,
+  type Change, type RoutePrefs, type RouteProviderId, type Trip, type TripBundle, type TripSection, type VehicleProfile,
 } from "@trippa/shared/browser";
+import { MAP_LABELS } from "./providers";
 import { Choice, Field, Text } from "./Editor";
 import { Icon } from "./icons";
 import { fmtDate } from "./model";
 
 const de = (n: number) => n.toLocaleString("de-DE");
 
-export type ManagerTab = "trips" | "vehicles";
+export type ManagerTab = "trips" | "sections" | "vehicles";
 
 interface Props {
   tab: ManagerTab;
@@ -33,10 +35,13 @@ interface Props {
 export function TripManager(p: Props) {
   return (
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) p.onClose(); }}>
-      <div className="modal" role="dialog" aria-label="Reisen und Fahrzeuge">
+      <div className="modal" role="dialog" aria-label="Reisen, Abschnitte und Fahrzeuge">
         <div className="modal-head">
           <nav className="tabs">
             <button className={`tab${p.tab === "trips" ? " on" : ""}`} onClick={() => p.onTab("trips")}>Reisen <span className="count">{p.trips.length}</span></button>
+            <button className={`tab${p.tab === "sections" ? " on" : ""}`} onClick={() => p.onTab("sections")} disabled={!p.bundle}>
+              Abschnitte <span className="count">{p.bundle ? sectionsOf(p.bundle.trip).length : 0}</span>
+            </button>
             <button className={`tab${p.tab === "vehicles" ? " on" : ""}`} onClick={() => p.onTab("vehicles")} disabled={!p.bundle}>
               Fahrzeuge <span className="count">{p.bundle?.trip.vehicles.length ?? 0}</span>
             </button>
@@ -44,7 +49,9 @@ export function TripManager(p: Props) {
           <button className="icon-btn close" onClick={p.onClose} aria-label="Schließen" title="Schließen (Esc)">×</button>
         </div>
         <div className="modal-body">
-          {p.tab === "trips" || !p.bundle ? <TripsPane {...p} /> : <VehiclesPane {...p} bundle={p.bundle} />}
+          {p.tab === "trips" || !p.bundle ? <TripsPane {...p} />
+            : p.tab === "sections" ? <SectionsPane {...p} bundle={p.bundle} />
+            : <VehiclesPane {...p} bundle={p.bundle} />}
         </div>
       </div>
     </div>
@@ -155,6 +162,134 @@ function EditTripForm(p: Props & { bundle: TripBundle }) {
           : <button type="button" className="btn ghost danger-text" onClick={() => setConfirm(true)}>Reise löschen …</button>}
       </div>
       {confirm && <p className="field-hint bad">Löscht die Reise mit {b.stages.length} Etappen, {b.stays.length} Plätzen und {b.pois.length} Sehenswürdigkeiten. Das lässt sich nicht rückgängig machen (Sicherung: <code>npm run backup</code>).</p>}
+    </form>
+  );
+}
+
+/* ---------- Abschnitte ---------- */
+
+type SectionValues = {
+  id?: string; name: string; startDay: string; countries: string; map: string;
+  routeProviders: RouteProviderId[]; staySources: TripSection["staySources"];
+};
+
+const toSectionValues = (s?: TripSection, startDay = 1): SectionValues => ({
+  id: s?.id, name: s?.name ?? "", startDay: String(s?.startDay ?? startDay), countries: (s?.countries ?? []).join(", "),
+  map: s?.map ?? "", routeProviders: [...(s?.routeProviders ?? [])], staySources: [...(s?.staySources ?? [])],
+});
+
+/** Abschnitte der offenen Reise: anlegen, bearbeiten, löschen. Jeder Abschnitt reicht bis zum nächsten. */
+function SectionsPane(p: Props & { bundle: TripBundle }) {
+  const b = p.bundle;
+  const all = sectionsOf(b.trip);
+  const [draft, setDraft] = useState<SectionValues | null>(null);
+  const nextDay = Math.min(Math.max(...all.map((s) => s.startDay), 0) + 1, Math.max(b.stages.length, 1));
+  return (
+    <>
+      <p className="field-hint">
+        Ein Abschnitt (z. B. ein Land) beginnt an seinem ersten Tag und reicht bis zum Tag vor dem nächsten Abschnitt.
+        In der Titelleiste wird zwischen gesamter Reise und einem Abschnitt umgeschaltet; Karte, Listen und Routen zeigen dann nur ihn.
+        Karte, Routing-Anbieter und Platzquellen gelten nur für diesen Abschnitt; ohne Angabe gilt die Einstellung der Reise.
+      </p>
+      <ul className="list section-list">
+        {all.map((s) => (
+          <li key={s.id} className={draft?.id === s.id ? "current" : ""} onClick={() => p.canEdit && setDraft(toSectionValues(s))}>
+            <span className="pin" style={{ background: "var(--moss)" }}><Icon name="flag" size={13} color="#fff" /></span>
+            <div className="grow">
+              <div className="title">{s.name}{s.countries.length > 0 && <span className="tag">{s.countries.join(" · ")}</span>}</div>
+              <div className="meta">{sectionDayText(b, s.id)} · {sectionStages(b, s.id).length} Etappen</div>
+              <div className="meta">
+                Karte: {s.map ? MAP_LABELS.find(([id]) => id === s.map)?.[1] ?? s.map : "wie Reise"}
+                {" · "}Routing: {s.routeProviders?.length ? s.routeProviders.map((x) => PROVIDER_INFO[x].label).join(", ") : "alle"}
+                {s.staySources?.length ? ` · Plätze: ${s.staySources.join(", ")}` : ""}
+              </div>
+            </div>
+            {p.canEdit && <button className="btn ghost small">Bearbeiten</button>}
+          </li>
+        ))}
+      </ul>
+      {p.canEdit && !draft && (
+        <button className="btn add-btn" onClick={() => setDraft(toSectionValues(undefined, nextDay))}>+ Neuer Abschnitt</button>
+      )}
+      {draft && <SectionForm {...p} bundle={b} v={draft} onChange={setDraft} onDone={() => setDraft(null)} />}
+    </>
+  );
+}
+
+function SectionForm(p: Props & { bundle: TripBundle; v: SectionValues; onChange: (v: SectionValues) => void; onDone: () => void }) {
+  const { v, bundle: b } = p;
+  const set = (x: Partial<SectionValues>) => p.onChange({ ...v, ...x });
+  const [err, setErr] = useState<string>();
+  const [confirm, setConfirm] = useState(false);
+  const toggle = <T,>(list: T[], x: T): T[] => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
+  async function save() {
+    let c: Change;
+    try {
+      c = putSection(b, {
+        ...(v.id ? { id: v.id } : {}), name: v.name, startDay: Number(v.startDay),
+        countries: v.countries.split(/[,; ]+/).filter(Boolean),
+        ...(v.map ? { map: v.map } : {}),
+        routeProviders: v.routeProviders.length ? v.routeProviders : undefined,
+        staySources: v.staySources?.length ? v.staySources : undefined,
+      }, p.by);
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return; }
+    setErr(undefined);
+    if (await p.onCommit([c])) p.onDone();
+  }
+  async function del() {
+    if (!v.id) return;
+    try { if (await p.onCommit([deleteSection(b, v.id, p.by)])) p.onDone(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+  }
+  return (
+    <form className="card editor" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <div className="card-kicker">{v.id ? "Abschnitt bearbeiten" : "Neuer Abschnitt"}</div>
+      <div className="row">
+        <Field label="Name"><Text value={v.name} onChange={(name) => set({ name })} placeholder="z. B. Frankreich" autoFocus={!v.id} /></Field>
+        <Field label="Länder" hint="Kürzel, z. B. FR, ES"><Text value={v.countries} onChange={(countries) => set({ countries })} placeholder="FR" /></Field>
+      </div>
+      <Field label="Erster Tag" hint="reicht bis zum Tag vor dem nächsten Abschnitt">
+        <select value={v.startDay} onChange={(e) => set({ startDay: e.target.value })}>
+          {(b.stages.length ? b.stages : [{ id: "tag-1", day: 1, title: "Tag 1" }]).map((st) => (
+            <option key={st.id} value={st.day}>Tag {st.day} – {st.title}</option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Karte" hint="für diesen Abschnitt">
+        <select value={v.map} onChange={(e) => set({ map: e.target.value })}>
+          <option value="">wie die Reise</option>
+          {MAP_LABELS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      </Field>
+      <Field label="Routing-Anbieter" hint={v.routeProviders.length ? undefined : "keiner gewählt = alle"}>
+        <div className="row wrap">
+          {ROUTE_PROVIDERS.map((x) => (
+            <label key={x} className="check">
+              <input type="checkbox" checked={v.routeProviders.includes(x)} onChange={() => set({ routeProviders: toggle(v.routeProviders, x) })} />
+              {PROVIDER_INFO[x].label}
+            </label>
+          ))}
+        </div>
+      </Field>
+      <Field label="Quellen für Plätze" hint={v.staySources?.length ? "bevorzugt bei der Suche (KI-Agent)" : "keine gewählt = alle"}>
+        <div className="row wrap">
+          {SourceKind.options.map((x) => (
+            <label key={x} className="check">
+              <input type="checkbox" checked={!!v.staySources?.includes(x)} onChange={() => set({ staySources: toggle(v.staySources ?? [], x) })} />
+              {x}
+            </label>
+          ))}
+        </div>
+      </Field>
+      {err && <div className="form-error">{err}</div>}
+      <div className="form-actions">
+        <button type="submit" className="btn" disabled={p.busy}>{p.busy ? "Speichert …" : "Speichern"}</button>
+        <button type="button" className="btn ghost" onClick={p.onDone} disabled={p.busy}>Abbrechen</button>
+        <span className="spacer" />
+        {v.id && (confirm
+          ? <button type="button" className="btn danger" onClick={del} disabled={p.busy}>Wirklich löschen?</button>
+          : <button type="button" className="btn ghost danger-text" onClick={() => setConfirm(true)}>Löschen</button>)}
+      </div>
+      {confirm && <p className="field-hint">Nur der Abschnitt wird gelöscht. Seine Etappen gehören danach zum vorigen Abschnitt.</p>}
     </form>
   );
 }

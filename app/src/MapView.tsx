@@ -11,6 +11,8 @@ import type { DiffSection, RouteLine } from "./routes";
 
 interface Props {
   bundle: TripBundle;
+  /** Gezeigter Abschnitt ("" = gesamte Reise); ein Wechsel passt den Ausschnitt an. */
+  scope?: string;
   pois: Poi[];
   stays: Stay[];
   tab: Tab;
@@ -40,7 +42,7 @@ const ROUTE = "#c8102e";
 const STAY_GREEN = "#1f6b3d";
 const WARN = "#d97f00";
 
-export function MapView({ bundle, pois, stays, tab, selection, providerId, onSelect, onProviderError, picking, onMapClick, draftPos, routeLines, sketchDays, diffs, onDiffClick, activeDiff }: Props) {
+export function MapView({ bundle, scope = "", pois, stays, tab, selection, providerId, onSelect, onProviderError, picking, onMapClick, draftPos, routeLines, sketchDays, diffs, onDiffClick, activeDiff }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
   const markers = useRef<maplibregl.Marker[]>([]);
@@ -257,7 +259,7 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
   useEffect(() => {
     const m = map.current;
     if (!m) return;
-    const view = `${bundle.trip.id}|${tab}`;
+    const view = `${bundle.trip.id}|${scope}|${tab}`;
     const sameView = lastView.current === view;
     lastView.current = view;
     const clicked = fromMap.current;
@@ -284,6 +286,8 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
       return;
     } else {
       bundle.stages.forEach((s) => s.waypoints.forEach(([la, lo]) => b.extend([lo, la])));
+      // Nachtplätze der Etappen (so bekommt auch ein Abschnitt ohne gezeichnete Wegpunkte seinen Ausschnitt)
+      bundle.stages.forEach((st) => { const s = bundle.stays.find((x) => x.id === st.stayId); if (s) b.extend([s.lon, s.lat]); });
       addLines();
       if (tab === "pois") pois.forEach((p) => b.extend([p.lon, p.lat]));
       if (tab === "sleep") stays.forEach((s) => b.extend([s.lon, s.lat]));
@@ -292,7 +296,7 @@ export function MapView({ bundle, pois, stays, tab, selection, providerId, onSel
     // wenn sich die Kartengröße beim Aufbau noch ändert, und die Karte bliebe beim Standardausschnitt.
     if (!b.isEmpty()) m.fitBounds(b, { padding: pad, duration: sameView ? 600 : 0, maxZoom: 12 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selection, tab, bundle.trip.id]);
+  }, [selection, tab, bundle.trip.id, scope]);
 
   return <div className="mapbox" ref={box} />;
 }

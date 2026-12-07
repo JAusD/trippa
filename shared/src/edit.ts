@@ -1,6 +1,6 @@
 import { applyPatch, normalizeTrip } from "./store.js";
 import {
-  PinchCheck, Poi, Stage, Stay, Trip, VehicleProfile, DEFAULT_ROUTE_PREFS, slugify,
+  PinchCheck, Poi, Stage, Stay, Trip, TripSection, VehicleProfile, DEFAULT_ROUTE_PREFS, slugify,
   type ItemKind, type ItemOf, type OsmFinding, type TripBundle,
 } from "./schema.js";
 import { DEFAULT_POI_CATEGORIES, DEFAULT_STAY_TYPES } from "./categories.js";
@@ -175,6 +175,7 @@ export function remove(b: TripBundle, kind: ItemKind, id: string, by: string): C
  */
 export function tripWith(trip: Trip, patch: Partial<Trip>, by: string): Trip {
   const t = normalizeTrip({ ...trip, ...patch });
+  checkSections(t.sections);
   const { id: _i, name: _n, prefs: _p, ...dims } = defaultVehicle(t);
   return Trip.parse({ ...t, vehicle: dims, updatedAt: now(), updatedBy: by });
 }
@@ -243,6 +244,52 @@ export function setStageVehicle(b: TripBundle, day: number, vehicleId: string | 
   return [patchItem(b, "stages", st.id, { vehicleId }, by)];
 }
 
+// ---------- Abschnitte ----------
+
+/** Abschnitte brauchen eindeutige IDs und Starttage. */
+function checkSections(all: TripSection[]) {
+  const ids = new Set<string>(), days = new Map<number, string>();
+  for (const s of all) {
+    if (ids.has(s.id)) throw new Error(`Abschnitt ${s.id} gibt es doppelt.`);
+    const other = days.get(s.startDay);
+    if (other) throw new Error(`„${s.name}“ und „${other}“ beginnen beide an Tag ${s.startDay}.`);
+    ids.add(s.id); days.set(s.startDay, s.name);
+  }
+}
+
+/** Werte eines Abschnitts aus dem Formular; leere Listen und Texte heißen „wie die Reise“. */
+export interface SectionFields {
+  id?: string; name: string; startDay: number; countries?: string[]; map?: string;
+  routeProviders?: TripSection["routeProviders"]; staySources?: TripSection["staySources"]; note?: string;
+}
+
+/**
+ * Legt einen Abschnitt an (ohne id) oder ersetzt ihn (mit id). Er reicht bis zum Tag vor dem nächsten Abschnitt.
+ * Länderkürzel werden großgeschrieben; leere Angaben entfallen (dann gilt die Einstellung der Reise).
+ */
+export function putSection(b: TripBundle, f: SectionFields, by: string): Change {
+  const t = normalizeTrip(b.trip);
+  if (!f.name?.trim()) throw new Error("Bitte einen Namen für den Abschnitt eingeben.");
+  if (!Number.isInteger(f.startDay) || f.startDay < 1) throw new Error("Bitte den ersten Tag des Abschnitts wählen.");
+  const id = f.id ?? uniqueId(slugify(f.name), t.sections);
+  const countries = [...new Set((f.countries ?? []).map((c) => c.trim().toUpperCase()).filter(Boolean))];
+  const sec = TripSection.parse({
+    id, name: f.name.trim(), startDay: f.startDay, countries,
+    ...(f.map ? { map: f.map } : {}),
+    ...(f.routeProviders?.length ? { routeProviders: f.routeProviders } : {}),
+    ...(f.staySources?.length ? { staySources: f.staySources } : {}),
+    ...(f.note?.trim() ? { note: f.note.trim() } : {}),
+  });
+  const sections = t.sections.some((x) => x.id === id) ? t.sections.map((x) => (x.id === id ? sec : x)) : [...t.sections, sec];
+  return { op: "trip", trip: tripWith(t, { sections }, by) };
+}
+
+/** Löscht einen Abschnitt; seine Etappen gehören danach zum vorigen Abschnitt (oder zu keinem). */
+export function deleteSection(b: TripBundle, id: string, by: string): Change {
+  const t = normalizeTrip(b.trip);
+  if (!t.sections.some((x) => x.id === id)) throw new Error(`Abschnitt ${id} nicht gefunden.`);
+  return { op: "trip", trip: tripWith(t, { sections: t.sections.filter((x) => x.id !== id) }, by) };
+}
 
 /** Wendet Änderungen auf ein Bündel im Speicher an (für sofortige Anzeige und Tests). */
 export function applyChanges(b: TripBundle, changes: Change[]): TripBundle {

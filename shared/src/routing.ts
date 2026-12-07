@@ -1,5 +1,6 @@
 import { DEFAULT_ROUTE_PREFS, type RoutePrefs, type Stage, type StageRoute, type Trip, type TripBundle, type Vehicle, type VehicleProfile } from "./schema.js";
 import { normalizeTrip } from "./store.js";
+import { sectionOf } from "./sections.js";
 
 /**
  * Routing für Wohnmobile: echte Straßenrouten unter Beachtung von Höhe, Länge, Breite und Gewicht.
@@ -89,8 +90,14 @@ export function stageVehicle(b: TripBundle, st: Pick<Stage, "vehicleId">): Vehic
   return (st.vehicleId ? t.vehicles.find((v) => v.id === st.vehicleId) : undefined) ?? defaultVehicle(t);
 }
 
-/** Varianten (Anbieter × Gewicht) einer Etappe, aus ihrem Fahrzeugprofil. */
-export function stageVariants(b: TripBundle, st: Pick<Stage, "vehicleId">, providers: readonly RouteProviderId[] = ROUTE_PROVIDERS): RouteVariant[] {
+/** Routing-Anbieter einer Etappe: die ihres Abschnitts, sonst alle. */
+export function stageProviders(b: TripBundle, st: { day?: number }): readonly RouteProviderId[] {
+  const own = st.day !== undefined ? sectionOf(b.trip, st.day)?.routeProviders : undefined;
+  return own?.length ? ROUTE_PROVIDERS.filter((p) => own.includes(p)) : ROUTE_PROVIDERS;
+}
+
+/** Varianten (Anbieter × Gewicht) einer Etappe, aus ihrem Fahrzeugprofil und den Anbietern ihres Abschnitts. */
+export function stageVariants(b: TripBundle, st: Pick<Stage, "vehicleId"> & { day?: number }, providers: readonly RouteProviderId[] = stageProviders(b, st)): RouteVariant[] {
   return routeVariants(stageVehicle(b, st), providers);
 }
 
@@ -98,18 +105,19 @@ export function stageVariants(b: TripBundle, st: Pick<Stage, "vehicleId">, provi
  * Alle Varianten der Reise: Vereinigung über die Profile, die Etappen nutzen (mindestens das Standardprofil).
  * Mit nur einem Profil sind das genau dessen Varianten. `light` = Leichtgewicht mindestens eines Profils (für die Chips; je Etappe entscheidet ihr Profil).
  */
-export function tripVariants(b: TripBundle, providers: readonly RouteProviderId[] = ROUTE_PROVIDERS): (RouteVariant & { light: boolean })[] {
-  const used = new Map<string, VehicleProfile>();
-  const def = defaultVehicle(b.trip);
-  used.set(def.id, def);
-  for (const st of b.stages) { const v = stageVehicle(b, st); used.set(v.id, v); }
+export function tripVariants(b: TripBundle, providers?: readonly RouteProviderId[]): (RouteVariant & { light: boolean })[] {
+  // Profil × Anbieter, wie die Etappen sie nutzen (Anbieter je Abschnitt); das Standardprofil immer
+  const used = new Map<string, { v: VehicleProfile; p: readonly RouteProviderId[] }>();
+  const add = (v: VehicleProfile, p: readonly RouteProviderId[]) => used.set(`${v.id}|${p.join(",")}`, { v, p });
+  add(defaultVehicle(b.trip), providers ?? (b.stages[0] ? stageProviders(b, b.stages[0]) : ROUTE_PROVIDERS));
+  for (const st of b.stages) add(stageVehicle(b, st), providers ?? stageProviders(b, st));
   const seen = new Map<string, RouteVariant & { light: boolean }>();
-  for (const v of used.values()) for (const rv of routeVariants(v, providers)) {
+  for (const { v, p } of used.values()) for (const rv of routeVariants(v, p)) {
     const k = variantKey(rv);
     const light = rv.weightT > 0 && rv.weightT < v.weightT;
     seen.set(k, { ...rv, light: light || !!seen.get(k)?.light });
   }
-  const order = (p: RouteProviderId) => providers.indexOf(p);
+  const order = (p: RouteProviderId) => ROUTE_PROVIDERS.indexOf(p);
   return [...seen.values()].sort((a, c) => order(a.provider) - order(c.provider) || c.weightT - a.weightT);
 }
 
@@ -136,7 +144,8 @@ export function prefsText(p?: Partial<RoutePrefs>): string {
  */
 export function routePoints(b: TripBundle, st: Stage): RoutePoint[] {
   const stay = (id?: string) => b.stays.find((s) => s.id === id);
-  const prev = [...b.stages].filter((s) => s.day < st.day).sort((a, c) => c.day - a.day)[0];
+  // im Ausschnitt eines Abschnitts fehlt die Etappe davor in `stages`; dann gilt `before`
+  const prev = [...b.stages, ...(b.before ? [b.before] : [])].filter((s) => s.day < st.day).sort((a, c) => c.day - a.day)[0];
   const out: RoutePoint[] = [];
   const startStay = stay(prev?.stayId);
   const first = st.waypoints[0], last = st.waypoints.at(-1);

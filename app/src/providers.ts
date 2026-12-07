@@ -40,6 +40,9 @@ export const PROVIDERS: Provider[] = [
   },
 ];
 
+/** Namen der Karten für Auswahllisten (auch für Abschnitte). */
+export const MAP_LABELS: [string, string][] = PROVIDERS.filter((p) => p.available).map((p) => [p.id, p.label]);
+
 export function defaultProvider(preferred?: string): string {
   const p = PROVIDERS.find((x) => x.id === preferred && x.available) ?? PROVIDERS.find((x) => x.available)!;
   return p.id;

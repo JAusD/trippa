@@ -13,7 +13,7 @@ import type { Change } from "@trippa/shared/browser";
 import { addStage, deleteChanges, draftToChanges, poiDraft, stageDraft, stayDraft, type Draft } from "./Editor";
 import { createTrip, deleteTrip, save as saveChanges } from "./write";
 import { TripManager, type ManagerTab } from "./TripManager";
-import { defaultVehicle, prefsText, type Trip } from "@trippa/shared/browser";
+import { defaultVehicle, prefsText, sectionDayText, sectionOf, sectionView, sectionsOf, type Trip } from "@trippa/shared/browser";
 import { initialPoiFilter, initialStayFilter, poiVisible, stayVisible, type PoiFilter, type Selection, type StayFilter, type Tab } from "./model";
 
 const saved = (k: string) => localStorage.getItem(`trippa.${k}`) ?? undefined;
@@ -44,6 +44,17 @@ export function App() {
   const [providerId, setProviderId] = useState<string>(() => defaultProvider(saved("map")));
   const [notice, setNotice] = useState<string>();
 
+  // Abschnitt der Reise, der gezeigt wird (null = gesamte Reise); je Reise gespeichert
+  const [sectionRaw, setSectionRaw] = useState<string | null>(() => (tripId ? saved(`section.${tripId}`) ?? null : null));
+  useEffect(() => { setSectionRaw(tripId ? saved(`section.${tripId}`) ?? null : null); }, [tripId]);
+  const section = bundle ? sectionsOf(bundle.trip).find((x) => x.id === sectionRaw) ?? null : null;
+  const setSection = (id: string | null) => {
+    if (tripId) { if (id) save(`section.${tripId}`, id); else localStorage.removeItem(`trippa.section.${tripId}`); }
+    setSectionRaw(id); setSelection(null); closeEditor();
+  };
+  /** Was Karte, Listen und Routen zeigen: die ganze Reise oder der Ausschnitt des Abschnitts. Bearbeitet wird immer `bundle`. */
+  const view = useMemo(() => (bundle ? sectionView(bundle, section?.id) : null), [bundle, section?.id]);
+
   // Seitenleiste und Filter-Overlay: auf-/zuklappbar, Zustand bleibt gespeichert
   const [sideOpen, setSideOpenRaw] = useState(saved("side") !== "zu");
   const [filterOpen, setFilterOpenRaw] = useState(saved("filter") !== "zu");
@@ -66,15 +77,21 @@ export function App() {
     setPoiFilter(initialPoiFilter(bundle));
     setStayFilter(initialStayFilter(bundle));
     setSelection(null);
-    if (!saved("map")) setProviderId(defaultProvider(bundle.trip.defaultMap));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bundle?.trip.id]);
 
-  // Routen: Varianten je Anbieter und Gewicht
-  const routes = useRoutes(bundle, canEdit ? commit : undefined, by);
+  // Karte: die des Abschnitts, sonst die zuletzt gewählte bzw. die Standardkarte der Reise
+  useEffect(() => {
+    if (!bundle) return;
+    setProviderId(defaultProvider(section?.map ?? saved("map") ?? bundle.trip.defaultMap));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bundle?.trip.id, section?.id, section?.map]);
 
-  const pois = useMemo(() => (bundle && poiFilter ? bundle.pois.filter((p) => poiVisible(bundle, poiFilter, p)) : []), [bundle, poiFilter]);
-  const stays = useMemo(() => (bundle && stayFilter ? bundle.stays.filter((s) => stayVisible(stayFilter, s)) : []), [bundle, stayFilter]);
+  // Routen: Varianten je Anbieter und Gewicht
+  const routes = useRoutes(view, canEdit ? commit : undefined, by);
+
+  const pois = useMemo(() => (view && poiFilter ? view.pois.filter((p) => poiVisible(view, poiFilter, p)) : []), [view, poiFilter]);
+  const stays = useMemo(() => (view && stayFilter ? view.stays.filter((s) => stayVisible(stayFilter, s)) : []), [view, stayFilter]);
 
   const onProviderError = useCallback((msg: string) => {
     setNotice(`Karte konnte nicht geladen werden (${msg}). Es wird OpenStreetMap verwendet.`);
@@ -173,6 +190,8 @@ export function App() {
     const ch = addStage(bundle, by);
     if (await commit(ch)) {
       const st = (ch[0] as { item: import("@trippa/shared/browser").Stage }).item;
+      // neue Etappe liegt außerhalb des gezeigten Abschnitts: zu ihrem Abschnitt wechseln
+      if (section && sectionOf(bundle.trip, st.day)?.id !== section.id) setSection(sectionOf(bundle.trip, st.day)?.id ?? null);
       setSelection({ kind: "stage", day: st.day });
       setDraft(stageDraft(st));
     }
@@ -228,9 +247,9 @@ export function App() {
     if (s?.kind === "stay" && tab !== "sleep" && !bundle?.stages.some((st) => st.stayId === s.id)) setTab("sleep");
   };
 
-  const routeProps = bundle ? { bundle, routes, selectedDay: selection?.kind === "stage" ? selection.day : null, canSave: canEdit } : null;
-  const sideProps: SideProps | null = bundle && poiFilter && stayFilter ? {
-    bundle, tab, onTab: changeTab, selection, onSelect: select, pois, stays,
+  const routeProps = view ? { bundle: view, routes, selectedDay: selection?.kind === "stage" ? selection.day : null, canSave: canEdit } : null;
+  const sideProps: SideProps | null = view && poiFilter && stayFilter ? {
+    bundle: view, tab, section, onSection: setSection, onTab: changeTab, selection, onSelect: select, pois, stays,
     poiFilter, onPoiFilter: setPoiFilter, stayFilter, onStayFilter: setStayFilter,
     edit: canEdit ? {
       draft, picking, busy, error: editError, by,
@@ -247,8 +266,18 @@ export function App() {
       {canEdit && <option value="+neu">+ Neue Reise …</option>}
     </select>
   );
+  const sectionList = bundle ? sectionsOf(bundle.trip) : [];
+  const sectionSelect = sectionList.length > 0 && bundle && (
+    <select className="trip-select section-select" value={section?.id ?? ""} aria-label="Abschnitt"
+      title="Gesamte Reise oder nur einen Abschnitt zeigen"
+      onChange={(e) => (e.target.value === "+verwalten" ? setManager("sections") : setSection(e.target.value || null))}>
+      <option value="">Gesamte Reise</option>
+      {sectionList.map((x) => <option key={x.id} value={x.id}>{x.name} · {sectionDayText(bundle, x.id)}</option>)}
+      {canEdit && <option value="+verwalten">Abschnitte bearbeiten …</option>}
+    </select>
+  );
   const manageBtn = (
-    <button className="btn ghost manage-btn" onClick={() => setManager("trips")} title="Reisen anlegen, umbenennen, löschen; Fahrzeugprofile">Reisen &amp; Fahrzeuge</button>
+    <button className="btn ghost manage-btn" onClick={() => setManager("trips")} title="Reisen anlegen, umbenennen, löschen; Abschnitte; Fahrzeugprofile">Reisen &amp; Fahrzeuge</button>
   );
   const defVeh = bundle ? defaultVehicle(bundle.trip) : null;
   const mapSelect = (
@@ -267,6 +296,7 @@ export function App() {
     <>
       <label className="set-row"><span>Karte</span>{mapSelect}</label>
       {tripSelect && <label className="set-row"><span>Reise</span>{tripSelect}</label>}
+      {sectionSelect && <label className="set-row"><span>Abschnitt</span>{sectionSelect}</label>}
       <div className="set-row"><span>Verwalten</span>{manageBtn}</div>
       <div className="set-row"><span>Daten</span>{account}</div>
       <button className="link-btn" onClick={() => setTopOpen(true)}>Titelleiste wieder einblenden</button>
@@ -280,6 +310,7 @@ export function App() {
       {showTop && <header className="topbar">
         <div className="brand">Trippa</div>
         {tripSelect}
+        {sectionSelect}
         {manageBtn}
         {defVeh && (
           <button className="vehicle" onClick={() => setManager("vehicles")}
@@ -309,7 +340,7 @@ export function App() {
           <p>Bitte mit dem Google-Konto anmelden, das in der Reise als Mitglied eingetragen ist.</p>
           <button className="btn" onClick={() => login().catch((e) => setNotice(String(e.message ?? e)))}>Mit Google anmelden</button>
         </div>
-      ) : !bundle || !sideProps ? (
+      ) : !bundle || !view || !sideProps ? (
         <div className="center-card">
           {tripsError || bundleError ? <p className="err">Fehler: {tripsError ?? bundleError}</p>
             : authReady && trips.length === 0 ? <><EmptyHint loggedIn={user?.email ?? null} />{canEdit && <button className="btn" onClick={() => setManager("trips")}>Neue Reise anlegen</button>}</>
@@ -325,14 +356,14 @@ export function App() {
             title={sideOpen ? "Seitenleiste einklappen" : "Seitenleiste ausklappen"} aria-label={sideOpen ? "Seitenleiste einklappen" : "Seitenleiste ausklappen"}>
             {sideOpen ? "‹" : "›"}
           </button>
-          <FilterOverlay bundle={bundle} tab={tab} onTab={changeTab} open={filterOpen} onOpen={setFilterOpen} showTabs={!sideOpen}
+          <FilterOverlay bundle={view} tab={tab} onTab={changeTab} open={filterOpen} onOpen={setFilterOpen} showTabs={!sideOpen}
             poiFilter={poiFilter!} onPoiFilter={setPoiFilter} stayFilter={stayFilter!} onStayFilter={setStayFilter}
             poiCount={pois.length} stayCount={stays.length} settings={settings} />
           {!sideOpen && selection && !draft && (
             <InfoCard onClose={() => setSelection(null)}><DetailCard {...sideProps} /></InfoCard>
           )}
           {!sideOpen && routeProps && <RouteOverlay {...routeProps} />}
-          <MapView bundle={bundle} pois={pois} stays={stays} tab={tab} selection={selection}
+          <MapView bundle={view} scope={section?.id ?? ""} pois={pois} stays={stays} tab={tab} selection={selection}
             providerId={providerId} onSelect={select} onProviderError={onProviderError}
             picking={picking} onMapClick={onMapClick} draftPos={draftPos}
             routeLines={routes.lines} sketchDays={routes.sketchDays} diffs={routes.shownDiffs}
