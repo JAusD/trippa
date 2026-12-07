@@ -13,7 +13,7 @@ import type { Change } from "@trippa/shared/browser";
 import { addStage, deleteChanges, draftToChanges, poiDraft, stageDraft, stayDraft, type Draft } from "./Editor";
 import { createTrip, deleteTrip, save as saveChanges } from "./write";
 import { TripManager, type ManagerTab } from "./TripManager";
-import { addTask, defaultVehicle, deleteTask, openTaskCount, prefsText, sectionDayText, sectionOf, sectionView, sectionsOf, setTaskStatus, tripMonths, tripTasks, type NoteFilter, type TaskItem, type Trip, type TripTask } from "@trippa/shared/browser";
+import { addTask, defaultVehicle, deleteTask, openTaskCount, prefsText, sectionDayText, sectionOf, sectionView, sectionsOf, setTaskStatus, tripNoteFilter, tripPets, tripTasks, type NoteFilter, type TaskItem, type Trip, type TripTask } from "@trippa/shared/browser";
 import { initialPoiFilter, initialStayFilter, poiVisible, stayVisible, type PoiFilter, type Selection, type StayFilter, type Tab } from "./model";
 import { CountryView, type TaskApi } from "./CountryView";
 import { TasksView } from "./TasksView";
@@ -55,8 +55,7 @@ export function App() {
   const advisories = useAdvisories(useMemo(() => tripCountryList.map((c) => c.id), [tripCountryList]));
   const tripFilter = useMemo((): NoteFilter | undefined => {
     if (!bundle) return undefined;
-    const v = defaultVehicle(bundle.trip);
-    return { weightT: v.weightT, dog: v.dog, months: tripMonths(bundle.trip.startDate, bundle.trip.endDate) };
+    return tripNoteFilter(bundle.trip);
   }, [bundle]);
   const taskItems = useMemo(() => (bundle ? tripTasks(bundle.trip, tripCountryList, tripFilter) : []), [bundle, tripCountryList, tripFilter]);
   const openTasks = openTaskCount(taskItems);
@@ -307,9 +306,11 @@ export function App() {
     </select>
   );
   const manageBtn = (
-    <button className="btn ghost manage-btn" onClick={() => setManager("trips")} title="Reisen anlegen, umbenennen, löschen; Abschnitte; Fahrzeugprofile">Reisen &amp; Fahrzeuge</button>
+    <button className="btn ghost manage-btn" onClick={() => setManager("trips")} title="Reisen anlegen, umbenennen, löschen; Abschnitte; Fahrzeugprofile; Haustiere">Reisen &amp; Fahrzeuge</button>
   );
   const defVeh = bundle ? defaultVehicle(bundle.trip) : null;
+  const pets = bundle ? tripPets(bundle.trip) : [];
+  const petText = pets.length === 0 ? "" : pets[0]!.implicit ? " · mit Hund" : ` · mit ${pets.map((x) => x.name).join(", ")}`;
   const mapSelect = (
     <select className="map-select" value={providerId} aria-label="Karte"
       onChange={(e) => { setProviderId(e.target.value); save("map", e.target.value); setNotice(undefined); }}>
@@ -347,7 +348,7 @@ export function App() {
         {defVeh && (
           <button className="vehicle" onClick={() => setManager("vehicles")}
             title={`Standardfahrzeug der Reise${prefsText(defVeh.prefs) ? `: ${prefsText(defVeh.prefs)}` : ""}${bundle!.trip.vehicles.length > 1 ? ` (${bundle!.trip.vehicles.length} Profile)` : ""}. Klicken zum Bearbeiten.`}>
-            {defVeh.name}: {de(defVeh.lengthM)} m · {de(defVeh.heightM)} m hoch · {de(defVeh.weightT)} t{defVeh.dog ? " · mit Hund" : ""}
+            {defVeh.name}: {de(defVeh.lengthM)} m · {de(defVeh.heightM)} m hoch · {de(defVeh.weightT)} t{petText}
             {bundle!.trip.vehicles.length > 1 ? ` · +${bundle!.trip.vehicles.length - 1}` : ""}
           </button>
         )}

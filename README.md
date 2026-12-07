@@ -123,14 +123,16 @@ Alte Reisen mit nur `vehicle` laufen ohne Migration weiter: Beim Lesen entsteht 
 
 ## Landesinfo
 
-Die Titelleiste hat den Knopf **Länder**: links die Länderliste (die Länder der Reise zuerst), rechts die Hinweise des gewählten Landes, nach Kapiteln geordnet (Notfall, Einreise, Verkehrsregeln, Umweltzonen, Maut, Fähren, Nahverkehr, Alltag, Gesundheit). Keine Karte, nur Text mit Quelle.
+Die Titelleiste hat den Knopf **Länder**: links die Länderliste (die Länder der Reise zuerst), rechts die Hinweise des gewählten Landes, nach Kapiteln geordnet (Notfall, Einreise, Verkehrsregeln, Umweltzonen, Maut, Fähren, Nahverkehr, Wohnmobil, Haustiere, Alltag, Gesundheit). Keine Karte, nur Text mit Quelle.
 
 - **Jeder Hinweis trägt seine Quelle und ein Prüfdatum.** Daraus rechnet die App die Ampel: grün aktuell, gelb Prüfung fällig (letzter Monat der Frist), rot veraltet. Die Fristen je Kapitel stehen in `shared/src/countries.ts` (`TOPIC_MONTHS`), die Hinweise selbst in `shared/src/country-data.ts`. Verbindlich ist immer die verlinkte Quelle.
 - **Teilgebiete**: Schottland, England, Wales und Nordirland haben eigene Hinweise (Promillegrenze, Umweltzonen, Fähren). Ohne Auswahl stehen alle da, jeder mit seinem Gebiet; die Auswahl oben rechts schränkt ein.
 - **Länder der Reise** werden aus den Etappenpunkten, Plätzen und Zielen berechnet (`@rapideditor/country-coder`, lokal und ohne Serverabfrage) und um die Länder der Abschnitte ergänzt. Nur durchfahrene Länder sind als „Durchfahrt“ gekennzeichnet.
 - **Infokarten** lassen sich einzeln oder alle auf einmal einklappen (bleibt gespeichert). Die Kopfzeile zeigt auch eingeklappt die Ampel, den Gültigkeitsbereich und den Stand der Aufgabe.
-- **Gültigkeitsbereich**: Gilt ein Hinweis nur in einem Teilgebiet, nur für bestimmte Fahrzeuge, Monate oder bis zu einem Datum, trägt die Karte ein orangefarbenes Etikett („nur in Schottland“), einen Rand und aufgeklappt einen Hinweisbalken.
-- **Filter**: Standardmäßig erscheinen nur Hinweise, die zum Standardfahrzeug, zum Hund und zur Reisezeit passen (z. B. Tempolimit über 3,5 t, Winterreifen). Der Haken darüber zeigt wieder alles.
+- **Gültigkeitsbereich**: Gilt ein Hinweis nur in einem Teilgebiet, nur für bestimmte Fahrzeuge, Monate oder bis zu einem Datum, trägt die Karte ein orangefarbenes Etikett („nur in Schottland“) und einen Rand.
+- **Filter**: Standardmäßig erscheinen nur Hinweise, die zum Standardfahrzeug, zu den Haustieren und zur Reisezeit passen (z. B. Tempolimit über 3,5 t, Winterreifen, Bandwurmbehandlung nur für Hunde). Der Haken darüber zeigt wieder alles.
+- **Haustiere** pflegt man unter „Reisen & Fahrzeuge“ → Haustiere: Art (Hund, Katze), Name, Rasse, Gewicht (`trip.pets`). Hinweise können nach Art (`appliesTo.species`, `dog`) und Gewicht (`petOverKg`) gelten; passt die eingetragene Rasse zu einem Hinweis (`breeds`, z. B. verbotene Hundetypen), trägt die Karte ein rotes Etikett „betrifft evtl. Rex“. Alte Reisen ohne Tiere nutzen weiter „mit Hund“ am Fahrzeug.
+- **Wohnmobil**: Strom (Steckdosen, Adapter, Polarität), Gas (Flaschen tauschen, mieten, Adapter, Autogas-Anschluss) und Trinkwasser je Land.
 
 ### Aufgaben
 

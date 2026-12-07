@@ -164,6 +164,19 @@ export const TripTask = z.object({
   doneBy: z.string().optional(),
 });
 
+/**
+ * Haustier auf der Reise. Art, Rasse und Gewicht entscheiden über Einreiseregeln (z. B. verbotene Hundetypen
+ * im Vereinigten Königreich, Kategorie-Hunde in Frankreich) und Fährbedingungen.
+ */
+export const Pet = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "nur Kleinbuchstaben, Ziffern und Bindestriche"),
+  species: z.enum(["hund", "katze"]),  // gleiche Werte wie PetSpecies in countries.ts
+  name: z.string().min(1),
+  /** Rasse oder Mischung, frei eingegeben (z. B. „Labrador-Mix“). */
+  breed: z.string().optional(),
+  weightKg: z.number().positive().optional(),
+});
+
 /** Felder, die jeder gespeicherte Eintrag trägt (für Zusammenführen und Anzeige „wer hat was geändert“). */
 export const Meta = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "nur Kleinbuchstaben, Ziffern und Bindestriche"),
@@ -191,6 +204,10 @@ export const Trip = Meta.extend({
   sections: z.array(TripSection).default([]),
   /** Aufgaben der Reise (eigene und abgehakte aus der Landesinfo). */
   tasks: z.array(TripTask).default([]),
+  /**
+   * Haustiere der Reise. Leer bei alten Reisen: dann gilt weiter `dog` des Fahrzeugs (siehe tripPets in edit.ts).
+   */
+  pets: z.array(Pet).default([]),
   poiCategories: z.array(Category),
   stayTypes: z.array(Category),
   note: z.string().optional(),
@@ -275,6 +292,7 @@ export type Vehicle = z.infer<typeof Vehicle>;
 export type RoutePrefs = z.infer<typeof RoutePrefs>;
 export type VehicleProfile = z.infer<typeof VehicleProfile>;
 export type Trip = z.infer<typeof Trip>;
+export type Pet = z.infer<typeof Pet>;
 export type TripSection = z.infer<typeof TripSection>;
 export type TripTask = z.infer<typeof TripTask>;
 export type Stage = z.infer<typeof Stage>;

@@ -1,6 +1,8 @@
 import { COUNTRIES } from "./country-data.js";
 import { noteMatches, type CountryNote, type NoteFilter } from "./countries.js";
-import type { TripCountry } from "./country-geo.js";
+import { tripMonths, type TripCountry } from "./country-geo.js";
+import { tripPets } from "./edit.js";
+import { defaultVehicle } from "./routing.js";
 import type { Trip, TripTask } from "./schema.js";
 
 /**
@@ -62,3 +64,9 @@ export function tripTasks(trip: Pick<Trip, "tasks">, countries: TripCountry[], f
 
 /** Anzahl offener Aufgaben (für den Knopf in der Titelleiste). */
 export const openTaskCount = (items: TaskItem[]) => items.filter((i) => i.task.status === "offen").length;
+
+/** Filter für Landesinfo und Aufgaben: Gewicht des Standardfahrzeugs, Haustiere, Reisemonate. */
+export function tripNoteFilter(trip: Trip): NoteFilter {
+  const pets = tripPets(trip).map(({ species, name, breed, weightKg }) => ({ species, name, breed, weightKg }));
+  return { weightT: defaultVehicle(trip).weightT, dog: pets.some((p) => p.species === "hund"), pets, months: tripMonths(trip.startDate, trip.endDate) };
+}

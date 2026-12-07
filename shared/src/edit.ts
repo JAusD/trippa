@@ -1,6 +1,6 @@
 import { applyPatch, normalizeTrip } from "./store.js";
 import {
-  PinchCheck, Poi, Stage, Stay, Trip, TripSection, TripTask, VehicleProfile, DEFAULT_ROUTE_PREFS, slugify,
+  Pet, PinchCheck, Poi, Stage, Stay, Trip, TripSection, TripTask, VehicleProfile, DEFAULT_ROUTE_PREFS, slugify,
   type ItemKind, type ItemOf, type OsmFinding, type TripBundle,
 } from "./schema.js";
 import { DEFAULT_POI_CATEGORIES, DEFAULT_STAY_TYPES } from "./categories.js";
@@ -214,6 +214,7 @@ export function newTrip(f: { name: string; startDate: string; endDate: string; n
     members, defaultMap: tpl?.defaultMap ?? "google",
     poiCategories: tpl?.poiCategories ?? DEFAULT_POI_CATEGORIES, stayTypes: tpl?.stayTypes ?? DEFAULT_STAY_TYPES,
     vehicles: tpl?.vehicles ?? [], defaultVehicleId: tpl?.defaultVehicleId,
+    pets: tpl?.pets ?? [],
   };
   return tripWith(base as Trip, {}, by);
 }
@@ -453,6 +454,44 @@ export function deleteTask(b: TripBundle, id: string, by: string): Change {
   if (!cur) throw new Error(`Aufgabe ${id} nicht gefunden.`);
   if (cur.source) throw new Error("Aufgaben aus der Landesinfo lassen sich nur als „entfällt“ markieren.");
   return { op: "trip", trip: tripWith(t, { tasks: t.tasks.filter((x) => x.id !== id) }, by) };
+}
+
+// ---------- Haustiere ----------
+
+/**
+ * Haustiere der Reise. Alte Reisen kennen nur `dog` am Fahrzeug: Dann steht hier ein Hund ohne Rasse und Gewicht
+ * (`implicit`), bis jemand Tiere einträgt.
+ */
+export function tripPets(trip: Trip): (Pet & { implicit?: true })[] {
+  const t = normalizeTrip(trip);
+  if (t.pets.length) return t.pets;
+  return defaultVehicle(t).dog ? [{ id: "hund", species: "hund", name: "Hund", implicit: true }] : [];
+}
+
+/**
+ * Haustier anlegen (ohne id) oder ändern (mit id). `dog` an allen Fahrzeugen folgt den Tieren, damit ältere
+ * App- und MCP-Versionen weiter richtig „mit Hund“ anzeigen.
+ */
+export function putPet(b: TripBundle, p: Omit<Pet, "id"> & { id?: string }, by: string): Change {
+  const t = normalizeTrip(b.trip);
+  const name = p.name?.trim();
+  if (!name) throw new Error("Bitte einen Namen für das Tier eingeben.");
+  const id = p.id ?? uniqueId(slugify(name) || p.species, t.pets);
+  const pet = Pet.parse({ ...p, id, name, breed: p.breed?.trim() || undefined });
+  const pets = t.pets.some((x) => x.id === id) ? t.pets.map((x) => (x.id === id ? pet : x)) : [...t.pets, pet];
+  return { op: "trip", trip: tripWith(t, withDogFlag(t, pets), by) };
+}
+
+/** Haustier löschen. Ohne Tiere fährt die Reise danach ohne Hund. */
+export function deletePet(b: TripBundle, id: string, by: string): Change {
+  const t = normalizeTrip(b.trip);
+  if (!t.pets.some((x) => x.id === id)) throw new Error(`Tier ${id} nicht gefunden.`);
+  return { op: "trip", trip: tripWith(t, withDogFlag(t, t.pets.filter((x) => x.id !== id)), by) };
+}
+
+function withDogFlag(t: Trip, pets: Pet[]): Partial<Trip> {
+  const dog = pets.some((x) => x.species === "hund");
+  return { pets, vehicles: t.vehicles.map((v) => ({ ...v, dog })) };
 }
 
 /** Wendet Änderungen auf ein Bündel im Speicher an (für sofortige Anzeige und Tests). */

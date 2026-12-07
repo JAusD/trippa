@@ -10,6 +10,23 @@ import { Country, type Country as CountryT } from "./countries.js";
 const CHECKED = "2026-12-07";
 const BY = "claude-recherche";
 
+// Häufig genutzte Quellen
+const Q = {
+  ukPet: { label: "GOV.UK: Haustier nach Großbritannien mitbringen", url: "https://www.gov.uk/bring-pet-to-great-britain" },
+  ukPassport: { label: "GOV.UK: Heimtierausweis", url: "https://www.gov.uk/take-pet-abroad/pet-passport" },
+  ukTapeworm: { label: "GOV.UK: Bandwurmbehandlung für Hunde", url: "https://www.gov.uk/bring-pet-to-uk/tapeworm-treatment-dogs" },
+  ukBanned: { label: "GOV.UK: Verbotene Hundetypen", url: "https://www.gov.uk/control-dog-public/banned-dogs" },
+  calmacPets: { label: "CalMac: Reisen mit Haustieren", url: "https://www.calmac.co.uk/faqs/on-the-ferry/pets" },
+  euPets: { label: "Your Europe: Reisen mit Haustieren in der EU", url: "https://europa.eu/youreurope/citizens/travel/carry/pets-and-other-animals" },
+  frCategory: { label: "service-public.gouv.fr: Kategorie-Hunde", url: "https://www.service-public.gouv.fr/particuliers/vosdroits/F1839?lang=fr" },
+  frCategoryAgri: { label: "agriculture.gouv.fr: Hunde der Kategorien 1 und 2", url: "https://agriculture.gouv.fr/les-chiens-de-categorie-1-et-2-et-les-chiens-dangereux" },
+  power: { label: "promobil: Landstrom-Adapter für Europa (18.08.2026)", url: "https://www.promobil.de/weitere-ratgeber/wenn-der-cee-stecker-nicht-passt-diese-landstrom-adapter-bringen-camperinnen-durch-europa/" },
+  ccAbroad: { label: "Caravan and Motorhome Club: Strom und Gas im Ausland", url: "https://caravanclub.co.uk/overseas-holidays/useful-information/electricity-and-gas" },
+  gas: { label: "promobil: Gasversorgung im Ausland (12.05.2022)", url: "https://www.promobil.de/tipp/gasversorgung-im-ausland-diese-promobil-tipps-helfen-in-europa-und-marokko/" },
+  water: { label: "TCS: Trinkwasser im Wohnmobil", url: "https://www.tcs.ch/fr/camping-voyages/camping-insider/conseils/preparatifs/eau-potable-dans-les-caravanes-et-les-camping-cars.php" },
+};
+const pets: ["hund", "katze"] = ["hund", "katze"];
+
 const raw: CountryT[] = [
   {
     id: "gb",
@@ -54,6 +71,63 @@ const raw: CountryT[] = [
         sources: [{ label: "CalMac: Wohnmobile und Campingbusse", url: "https://www.calmac.co.uk/faqs/motorhome-campervan-and-caravans" }],
         checkedAt: CHECKED, checkedBy: BY, verified: "web",
       },
+      {
+        id: "gb-haustier-einreise", topic: "haustiere", title: "Einreise mit Hund oder Katze",
+        text: "Das Tier braucht einen Mikrochip (gesetzt vor der Tollwutimpfung) und eine Tollwutimpfung; einreisen darf es frühestens 21 volle Tage nach der Erstimpfung. Ein deutscher EU-Heimtierausweis wird anerkannt, wenn er vollständig ausgefüllt ist; nur Originale, keine Kopien. Die Überfahrt muss über eine für Tiere zugelassene Route und Gesellschaft laufen. Erfüllt das Tier die Regeln nicht, droht Quarantäne bis zu 4 Monate, bei Anreise per Schiff auch die Zurückweisung.",
+        appliesTo: { species: pets },
+        todo: { text: "Heimtierausweis prüfen: Chip, Tollwutimpfung (mind. 21 Tage vor Einreise), Fähre für Tiere zugelassen", when: "vorher" },
+        sources: [Q.ukPet, Q.ukPassport],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
+      {
+        id: "gb-hund-bandwurm", topic: "haustiere", title: "Bandwurmbehandlung für Hunde",
+        text: "Vor jeder Einreise nach Großbritannien muss ein Tierarzt den Hund gegen den Fuchsbandwurm behandeln (Wirkstoff Praziquantel oder gleichwertig): frühestens 120 Stunden (5 Tage), spätestens 24 Stunden vor der Ankunft. Im Ausweis stehen Mittel, Hersteller, Datum, Uhrzeit, Stempel und Unterschrift. Verzögert sich die Reise über 5 Tage, ist eine neue Behandlung nötig.",
+        appliesTo: { dog: true },
+        todo: { text: "Tierarzttermin für die Bandwurmbehandlung 1 bis 5 Tage vor der Ankunft in Großbritannien", when: "vorher" },
+        sources: [Q.ukTapeworm],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
+      {
+        id: "gb-hund-verbotene-typen", topic: "haustiere", title: "Verbotene Hundetypen",
+        text: "Pit Bull Terrier, Japanese Tosa, Dogo Argentino, Fila Brasileiro und XL Bully sind ohne gültige Ausnahmebescheinigung (Certificate of Exemption) verboten. Entscheidend ist das Aussehen, nicht Rasse oder Name: Auch ein Mischling mit vielen typischen Merkmalen kann darunter fallen.",
+        appliesTo: { dog: true },
+        breeds: ["pit bull", "pitbull", "tosa", "dogo argentino", "fila brasileiro", "xl bully", "american bully", "bully"],
+        sources: [Q.ukBanned, Q.ukPet],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
+      {
+        id: "gb-sct-calmac-tiere", topic: "faehren", region: "sct", title: "Tiere auf CalMac-Fähren",
+        text: "Jedes Tier braucht ein Tierticket, das kostenlos mit der Überfahrt gebucht wird. „Pet in passenger lounge“: Tierbereiche drinnen, Plätze begrenzt. „Pet remains in car“: unbegrenzt, aber während der Überfahrt kein Zugang zum Fahrzeugdeck. An Bord an der Leine, nicht auf Sitzen, nicht in Gastronomie- und Teppichbereichen. Für Katzen nennt CalMac keine eigenen Regeln, vorher nachfragen.",
+        appliesTo: { species: pets },
+        todo: { text: "Bei jeder CalMac-Buchung ein Tierticket je Tier mitbuchen", when: "vorher" },
+        sources: [Q.calmacPets],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
+      {
+        id: "gb-strom", topic: "wohnmobil", title: "Strom",
+        text: "Campingplätze haben meist den blauen CEE-Stecker (16 A). Britische Haushaltssteckdosen (Typ G) passen zu nichts vom Festland, dafür braucht es einen Adapter Typ G auf CEE. Auf britischen Plätzen ist die Polarität in der Regel richtig, auf dem Festland oft vertauscht.",
+        sources: [Q.power, Q.ccAbroad],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
+      {
+        id: "gb-gas", topic: "wohnmobil", title: "Gas",
+        text: "Calor-Flaschen gibt es nur im Vereinigten Königreich zu tauschen, im Ausland gekaufte oder gemietete Flaschen lassen sich dort nicht tauschen. Für britische Flaschen braucht der deutsche Regler einen passenden Entnahmeadapter. Campingaz (bis 2,8 kg) lässt sich fast überall in Europa tauschen, auch hier. Autogas-Tankstellen (LPG) haben den Bajonett-Anschluss.",
+        todo: { text: "Gasvorrat für Großbritannien planen: genug eigene Flaschen oder Adapter für britische Flaschen bzw. Campingaz", when: "vorher" },
+        sources: [Q.ccAbroad, Q.gas],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
+      {
+        id: "gb-sct-wasser", topic: "wohnmobil", region: "sct", title: "Trinkwasser",
+        text: "Leitungswasser ist sehr gut: 2025 erfüllten 99,88 % von 137.947 Proben am Wasserhahn die Vorgaben. Beim Befüllen eigenen, sauberen Schlauch nehmen, nicht den Schlauch der Station.",
+        sources: [{ label: "gov.scot: Drinking Water in Scotland 2025 (27.08.2026)", url: "https://www.gov.scot/news/drinking-water-in-scotland-2025/" }, Q.water],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
+      {
+        id: "gb-sct-uebernachten", topic: "wohnmobil", region: "sct", title: "Übernachten außerhalb von Plätzen",
+        text: "Das schottische Jedermannsrecht (Outdoor Access Code) gilt nicht für Kraftfahrzeuge, also auch nicht für das Übernachten im Wohnmobil. Grundbesitzer dürfen das Parken auf ihrem Land beschränken. Empfohlen wird, Camping- und Stellplätze vorab zu buchen.",
+        sources: [{ label: "NFU Scotland: Übernachten im Wohnmobil", url: "https://www.nfus.org.uk/policy/campaigns/access-information-hub/camper-vans.aspx" }],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
     ],
   },
   {
@@ -85,6 +159,32 @@ const raw: CountryT[] = [
         sources: [{ label: "ecologie.gouv.fr: Péage à flux libre", url: "https://www.ecologie.gouv.fr/peage-flux-libre" }],
         checkedAt: CHECKED, checkedBy: BY, verified: "web",
       },
+      {
+        id: "fr-hund-kategorie", topic: "haustiere", title: "Kategorie-Hunde (Kampf- und Wachhunde)",
+        text: "Kategorie 1 sind Hunde ohne Stammbaum, die American Staffordshire Terrier („Pitbull“), Mastiff („Boerbull“) oder Tosa ähneln: Die Einfuhr nach Frankreich ist verboten (bis 6 Monate Haft und 15.000 € Strafe). Kategorie 2 sind American Staffordshire Terrier, Rottweiler und Tosa mit Stammbaum sowie Rottweiler-ähnliche Hunde ohne Stammbaum: draußen, in öffentlichen Gebäuden und Verkehrsmitteln nur an der Leine und mit Maulkorb. Zur Kategorie gehört ein Hund nach Aussehen; im Zweifel eine tierärztliche Bescheinigung mitführen.",
+        appliesTo: { dog: true },
+        breeds: ["staffordshire", "amstaff", "pit bull", "pitbull", "mastiff", "boerboel", "boerbull", "tosa", "rottweiler"],
+        sources: [Q.frCategory, Q.frCategoryAgri],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
+      {
+        id: "fr-strom", topic: "wohnmobil", title: "Strom",
+        text: "Haushaltssteckdosen sind Typ E mit Erdungsstift. Ein Adapter von Schuko auf CEE braucht deshalb einen Hybridstecker (CEE 7/7) mit Loch in der Mitte. Auf Campingplätzen oft nur 3 bis 10 A, die Polarität ist häufig vertauscht; ein Polaritätsprüfer hilft.",
+        sources: [Q.power, Q.ccAbroad],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
+      {
+        id: "fr-gas", topic: "wohnmobil", title: "Gas",
+        text: "Ob deutsche Flaschen befüllt werden, ist nicht gesichert. Sicher geht: französische Flasche mieten (Pfand zurück bei Rückgabe) oder kaufen und mit einem Entnahmeadapter aus dem Europa-Set anschließen; vorher Höhe und Durchmesser mit dem Gaskasten vergleichen. Campingaz lässt sich fast überall tauschen. Autogas-Tankstellen (GPL) haben den Dish-Anschluss.",
+        sources: [Q.gas, Q.ccAbroad],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
+      {
+        id: "fr-wasser", topic: "wohnmobil", title: "Trinkwasser",
+        text: "Leitungswasser ist laut Gesundheitsministerium von guter Qualität und kann ohne Bedenken getrunken werden, solange Gemeinde, Versorger oder Gesundheitsbehörde (ARS) nichts anderes melden. Die Messwerte jeder Gemeinde stehen auf eaupotable.sante.gouv.fr. An Ver- und Entsorgungsstellen auf Schilder achten („eau non potable“ heißt kein Trinkwasser) und den eigenen Schlauch nehmen.",
+        sources: [{ label: "sante.fr: Qualität des Leitungswassers", url: "https://www.sante.fr/eau-du-robinet" }, Q.water],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
     ],
   },
   {
@@ -106,6 +206,24 @@ const raw: CountryT[] = [
         sources: [{ label: "ADAC: Maut in den Niederlanden", url: "https://www.adac.de/reise-freizeit/maut-vignette/niederlande/" }],
         checkedAt: CHECKED, checkedBy: BY, verified: "web",
       },
+      {
+        id: "nl-strom", topic: "wohnmobil", title: "Strom",
+        text: "Haushaltssteckdosen sind Typ F wie in Deutschland, ein Adapter von Schuko auf CEE passt. Auf Campingplätzen ist oft nur wenig Strom freigegeben und die Polarität kann vertauscht sein.",
+        sources: [Q.power, Q.ccAbroad],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
+      {
+        id: "nl-gas", topic: "wohnmobil", title: "Gas",
+        text: "Deutsche Gasflaschen lassen sich grundsätzlich befüllen, dafür einen Füll-Adapter mitnehmen. Autogas-Tankstellen haben den niederländischen Bajonett-Anschluss.",
+        sources: [Q.gas, { label: "The Camping Store: LPG-Füllnippel Niederlande (Bajonett)", url: "https://www.thecampingstore.eu/en/brands/lpg-techni/lpg-techni-lpg-filler-nipple-netherlands-bayonet" }],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
+      {
+        id: "nl-wasser", topic: "wohnmobil", title: "Trinkwasser",
+        text: "Leitungswasser ist laut Regierung sauber und sicher und erfüllt fast immer die Vorgaben der Trinkwasserverordnung. Beim Befüllen eigenen, sauberen Schlauch nehmen.",
+        sources: [{ label: "Rijksoverheid: Qualität des Trinkwassers", url: "https://www.rijksoverheid.nl/documenten/vraag-en-antwoord/drinkwater/hoe-is-de-kwaliteit-van-het-drinkwater-in-nederland" }, Q.water],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
     ],
   },
   {
@@ -124,6 +242,24 @@ const raw: CountryT[] = [
         ],
         checkedAt: CHECKED, checkedBy: BY, verified: "web",
       },
+      {
+        id: "be-strom", topic: "wohnmobil", title: "Strom",
+        text: "Haushaltssteckdosen sind Typ E mit Erdungsstift. Ein Adapter von Schuko auf CEE braucht deshalb einen Hybridstecker (CEE 7/7) mit Loch in der Mitte. Auf Campingplätzen oft nur 3 bis 10 A, die Polarität ist häufig vertauscht; ein Polaritätsprüfer hilft.",
+        sources: [Q.power, Q.ccAbroad],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
+      {
+        id: "be-gas", topic: "wohnmobil", title: "Gas",
+        text: "Deutsche Gasflaschen lassen sich grundsätzlich befüllen, dafür einen Füll-Adapter mitnehmen. Autogas-Tankstellen haben den ACME-Anschluss wie in Deutschland.",
+        sources: [Q.gas],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
+      {
+        id: "be-wasser", topic: "wohnmobil", title: "Trinkwasser",
+        text: "In Flandern erfüllten 2024 99,6 % der Leitungswasserproben die Qualitätsvorgaben. Beim Befüllen eigenen, sauberen Schlauch nehmen.",
+        sources: [{ label: "Statistiek Vlaanderen: Trinkwasserqualität", url: "https://www.vlaanderen.be/statistiek-vlaanderen/milieu-en-natuur/drinkwaterkwaliteit" }, Q.water],
+        checkedAt: CHECKED, checkedBy: BY, verified: "web",
+      },
     ],
   },
 ];
@@ -136,6 +272,22 @@ for (const c of raw) {
       ? "999 ist die britische Notrufnummer, 112 funktioniert ebenfalls."
       : "112 erreicht Polizei, Feuerwehr und Rettungsdienst, kostenlos aus dem Fest- und Mobilnetz.",
     sources: [{ label: "Your Europe: Notruf 112", url: "https://europa.eu/youreurope/citizens/travel/security-and-emergencies/emergency/" }],
+    checkedAt: CHECKED, checkedBy: BY, verified: "web",
+  });
+}
+
+/**
+ * EU-Regeln für Hund und Katze: in jedem EU-Land gleich. Gleiche ID in allen Ländern, damit die Aufgabe
+ * nur einmal in der Liste steht.
+ */
+for (const c of raw) {
+  if (c.id === "gb") continue;
+  c.notes.push({
+    id: "eu-heimtier", topic: "haustiere", title: "Reisen mit Hund oder Katze in der EU",
+    text: "Pflicht sind ein Mikrochip, der EU-Heimtierausweis und eine gültige Tollwutimpfung. Die Erstimpfung gibt es ab einem Alter von 12 Wochen, gereist werden darf frühestens 21 Tage danach. Auffrischungen vor Ablauf der alten Impfung geben lassen, sonst gilt sie als neue Erstimpfung mit neuer Wartezeit. Höchstens 5 Tiere je Person.",
+    appliesTo: { species: pets },
+    todo: { text: "Heimtierausweis prüfen: Tollwutimpfung gilt über die ganze Reise", when: "vorher" },
+    sources: [Q.euPets],
     checkedAt: CHECKED, checkedBy: BY, verified: "web",
   });
 }

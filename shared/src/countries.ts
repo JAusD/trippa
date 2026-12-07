@@ -1,12 +1,16 @@
 import { z } from "zod";
 import { Link, Verified } from "./schema.js";
 
+export const PetSpecies = z.enum(["hund", "katze"]);
+export type PetSpecies = z.infer<typeof PetSpecies>;
+export const SPECIES_LABEL: Record<PetSpecies, string> = { hund: "Hund", katze: "Katze" };
+
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum als JJJJ-MM-TT");
 
 /** Kapitel einer Landesinfo, in dieser Reihenfolge angezeigt. */
 export const COUNTRY_TOPICS = [
   "sicherheit", "notfall", "einreise", "verkehr", "umweltzonen",
-  "maut", "faehren", "nahverkehr", "alltag", "gesundheit",
+  "maut", "faehren", "nahverkehr", "wohnmobil", "haustiere", "alltag", "gesundheit",
 ] as const;
 export const CountryTopic = z.enum(COUNTRY_TOPICS);
 export type CountryTopic = (typeof COUNTRY_TOPICS)[number];
@@ -20,6 +24,8 @@ export const TOPIC_LABEL: Record<CountryTopic, string> = {
   maut: "Maut und Vignetten",
   faehren: "Fähren",
   nahverkehr: "Bus, Bahn, Stadt",
+  wohnmobil: "Wohnmobil: Strom, Gas, Wasser",
+  haustiere: "Haustiere",
   alltag: "Alltag unterwegs",
   gesundheit: "Gesundheit",
 };
@@ -27,7 +33,7 @@ export const TOPIC_LABEL: Record<CountryTopic, string> = {
 /** Prüffristen in Monaten je Kapitel (Vorschlag aus dem Landesinfo-Dokument). */
 export const TOPIC_MONTHS: Record<CountryTopic, number> = {
   sicherheit: 1, notfall: 12, einreise: 3, verkehr: 12, umweltzonen: 3,
-  maut: 6, faehren: 6, nahverkehr: 12, alltag: 12, gesundheit: 12,
+  maut: 6, faehren: 6, nahverkehr: 12, wohnmobil: 12, haustiere: 3, alltag: 12, gesundheit: 12,
 };
 
 /** Ein einzelner Hinweis zu einem Land. Ohne Quelle gibt es keinen Hinweis. */
@@ -44,10 +50,19 @@ export const CountryNote = z.object({
     overWeightT: z.number().positive().optional(),
     /** Nur mit Hund an Bord. */
     dog: z.boolean().optional(),
+    /** Nur mit einem Tier dieser Arten an Bord (z. B. ["hund", "katze"]). */
+    species: z.array(PetSpecies).min(1).optional(),
+    /** Nur mit einem Tier über diesem Gewicht (kg); Tiere ohne Gewichtsangabe zählen mit. */
+    petOverKg: z.number().positive().optional(),
     /** Nur in diesen Monaten (1–12), z. B. Winterreifen. */
     months: z.array(z.number().int().min(1).max(12)).optional(),
   }).optional(),
   validUntil: isoDate.optional(),
+  /**
+   * Rassen bzw. Typen, die der Hinweis besonders betrifft (Kleinbuchstaben, Teilwort genügt). Gefiltert wird danach
+   * nicht, weil Behörden oft nach Aussehen entscheiden; die App markiert aber Tiere, deren Rasse passt.
+   */
+  breeds: z.array(z.string().min(2)).optional(),
   /** Hinweis mit Aufgabe (z. B. „ETA beantragen“): erscheint abhakbar und in der Aufgabenliste der Reise. */
   todo: z.object({
     text: z.string().min(1),
@@ -114,10 +129,15 @@ export function worstStatus(notes: CountryNote[], today = new Date()): NoteStatu
   return worst;
 }
 
+/** Tier, wie es der Filter braucht (Ausschnitt aus `Pet` in schema.ts). */
+export interface PetInfo { species: PetSpecies; name: string; breed?: string; weightKg?: number }
+
 export interface NoteFilter {
   /** Zulässiges Gesamtgewicht des Fahrzeugs (t). */
   weightT?: number;
   dog?: boolean;
+  /** Tiere der Reise; fehlt = unbekannt (dann gelten Tier-Hinweise als passend). */
+  pets?: PetInfo[];
   /** Monate der Reise (1–12). */
   months?: number[];
 }
@@ -128,7 +148,10 @@ export function noteMatches(n: CountryNote, f: NoteFilter | undefined, region?: 
   const a = n.appliesTo;
   if (!a || !f) return true;
   if (a.overWeightT !== undefined && f.weightT !== undefined && f.weightT <= a.overWeightT) return false;
-  if (a.dog !== undefined && f.dog !== undefined && a.dog !== f.dog) return false;
+  const dog = f.pets ? f.pets.some((p) => p.species === "hund") : f.dog;
+  if (a.dog !== undefined && dog !== undefined && a.dog !== dog) return false;
+  if (a.species?.length && f.pets && !f.pets.some((p) => a.species!.includes(p.species))) return false;
+  if (a.petOverKg !== undefined && f.pets && !f.pets.some((p) => p.weightKg === undefined || p.weightKg > a.petOverKg!)) return false;
   if (a.months?.length && f.months?.length && !a.months.some((m) => f.months!.includes(m))) return false;
   return true;
 }
@@ -156,9 +179,27 @@ export function noteScope(n: CountryNote, regions: { id: string; name: string }[
   if (a?.overWeightT !== undefined) out.push(`nur über ${String(a.overWeightT).replace(".", ",")} t`);
   if (a?.dog === true) out.push("nur mit Hund");
   if (a?.dog === false) out.push("nur ohne Hund");
+  if (a?.species?.length && a.dog !== true) out.push(`nur mit ${a.species.map((x) => SPECIES_LABEL[x]).join(" oder ")}`);
+  if (a?.petOverKg !== undefined) out.push(`nur Tiere über ${String(a.petOverKg).replace(".", ",")} kg`);
   if (a?.months?.length) out.push(`nur ${monthRange(a.months)}`);
   if (n.validUntil) out.push(`bis ${n.validUntil.split("-").reverse().join(".")}`);
   return out;
+}
+
+/**
+ * Tiere der Reise, deren Rasse zu einem Hinweis passt (z. B. „XL Bully“ beim Hinweis zu verbotenen Hundetypen).
+ * Nur ein Anhaltspunkt: Ob ein Tier betroffen ist, entscheidet die Behörde, oft nach Aussehen.
+ */
+export function petHits(n: CountryNote, pets: PetInfo[] = []): PetInfo[] {
+  if (!n.breeds?.length) return [];
+  const norm = (x: string) => x.toLowerCase().replace(/[^a-zäöüß0-9]+/g, " ").trim();
+  return pets.filter((p) => {
+    if (!p.breed) return false;
+    if (n.appliesTo?.dog === true && p.species !== "hund") return false;
+    if (n.appliesTo?.species?.length && !n.appliesTo.species.includes(p.species)) return false;
+    const b = norm(p.breed);
+    return n.breeds!.some((k) => b.includes(norm(k)));
+  });
 }
 
 const MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
