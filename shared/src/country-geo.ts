@@ -9,6 +9,19 @@ export interface TripCountry {
   regions: string[];
   /** Nur durchfahren: kein Platz, keine Sehenswürdigkeit und kein Etappenziel dort. */
   transit: boolean;
+  /** Von Hand hinzugefügt, nicht aus der Route abgeleitet. */
+  manual?: boolean;
+}
+
+/**
+ * Länder der Reise nach der Wahl von Hand (`trip.countryChoice`): abgeleitete ohne ausgeblendete,
+ * dazu hinzugefügte (am Ende, als Reiseland).
+ */
+export function chosenCountries(derived: TripCountry[], trip: Pick<Trip, "countryChoice"> | { countryChoice?: Trip["countryChoice"] }): TripCountry[] {
+  const add = trip.countryChoice?.add ?? [], hide = trip.countryChoice?.hide ?? [];
+  const out = derived.filter((c) => !hide.includes(c.id));
+  for (const id of add) if (!hide.includes(id) && !out.some((c) => c.id === id)) out.push({ id, regions: [], transit: false, manual: true });
+  return out;
 }
 
 /** Teilgebiete, deren Regeln sich lohnen (country-coder liefert sie als „territory“). */

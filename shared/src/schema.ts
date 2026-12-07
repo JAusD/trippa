@@ -208,6 +208,14 @@ export const Trip = Meta.extend({
    * Haustiere der Reise. Leer bei alten Reisen: dann gilt weiter `dog` des Fahrzeugs (siehe tripPets in edit.ts).
    */
   pets: z.array(Pet).default([]),
+  /**
+   * Von Hand gewählte Länder der Landesinfo (ISO klein): `add` kommt zu den aus der Route abgeleiteten
+   * Ländern dazu, `hide` blendet abgeleitete aus. Fehlt bei alten Reisen.
+   */
+  countryChoice: z.object({
+    add: z.array(z.string().regex(/^[a-z]{2}$/)).default([]),
+    hide: z.array(z.string().regex(/^[a-z]{2}$/)).default([]),
+  }).default({ add: [], hide: [] }),
   poiCategories: z.array(Category),
   stayTypes: z.array(Category),
   note: z.string().optional(),

@@ -63,6 +63,8 @@ export function normalizeTrip<T extends Partial<TripT>>(t: T): T & TripT {
     tasks: t.tasks ?? [],
     // Reisen von vor den Haustieren
     pets: t.pets ?? [],
+    // Reisen von vor der Länderwahl
+    countryChoice: { add: t.countryChoice?.add ?? [], hide: t.countryChoice?.hide ?? [] },
     members: t.members ?? [], poiCategories: t.poiCategories ?? [], stayTypes: t.stayTypes ?? [],
   } as T & TripT;
 }
