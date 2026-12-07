@@ -457,3 +457,6 @@ button.vehicle:hover { border-style: solid; }
 /* mit Mautspalte wird es eng: Variantenname darf umbrechen, Zustandsspalte trennt Wörter */
 .route-table td:first-child { white-space: normal; }
 .route-table td.route-state { min-width: 44px; hyphens: auto; }
+.list li.section-head.none { border-left-color: var(--route); color: var(--route); cursor: default; }
+.field-hint.ok { color: #3d7a3d; }
+.section-issues { display: flex; flex-direction: column; gap: 2px; }

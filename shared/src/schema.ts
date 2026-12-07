@@ -218,14 +218,22 @@ export const PinchCheck = z.object({
 export const RouteProvider = z.enum(["stadia", "here", "google"]);
 
 /**
- * Abschnitt einer Reise, z. B. ein Land. Ein Abschnitt beginnt an `startDay` und reicht bis zum Tag vor dem
- * nächsten Abschnitt (der letzte bis zum Reiseende). Etappen vor dem ersten Abschnitt gehören zu keinem.
+ * Abschnitt einer Reise, z. B. Anreise, ein Land oder Rückreise: ein Zeitraum von `startDate` bis `endDate`.
+ * Ob er vor oder nach einem anderen liegt, ergibt sich nur aus dem Datum; Etappen gehören über ihr Datum dazu.
+ * Abschnitte dürfen sich nicht überlappen; Lücken zeigt die App als Hinweis (sectionIssues in sections.ts).
  * Einstellungen ohne Angabe erbt der Abschnitt von der Reise.
  */
 export const TripSection = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "nur Kleinbuchstaben, Ziffern und Bindestriche"),
   name: z.string().min(1),
-  startDay: z.number().int().positive(),
+  /** Erster und letzter Tag (einschließlich). Fehlen bei Abschnitten aus der ersten Version; dann gilt startDay. */
+  startDate: isoDate.optional(),
+  endDate: isoDate.optional(),
+  /**
+   * Erster Tag der Reise im Abschnitt. Früher die einzige Angabe (Abschnitt reichte bis zum nächsten); heute nur
+   * noch abgeleitet mitgeschrieben, damit ältere App-Versionen weiterlaufen.
+   */
+  startDay: z.number().int().positive().optional(),
   /** Länder als ISO-3166-Kürzel, z. B. ["FR", "ES"]. */
   countries: z.array(z.string().regex(/^[A-Z]{2}$/, "Länderkürzel mit zwei Großbuchstaben, z. B. FR")).default([]),
   /** Kartenanbieter der App (ID wie in app/src/providers.ts); ohne Angabe die Karte der Reise. */

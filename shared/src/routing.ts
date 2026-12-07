@@ -107,13 +107,13 @@ export function stageVehicle(b: TripBundle, st: Pick<Stage, "vehicleId">): Vehic
 }
 
 /** Routing-Anbieter einer Etappe: die ihres Abschnitts, sonst alle. */
-export function stageProviders(b: TripBundle, st: { day?: number }): readonly RouteProviderId[] {
-  const own = st.day !== undefined ? sectionOf(b.trip, st.day)?.routeProviders : undefined;
+export function stageProviders(b: TripBundle, st: { day?: number; date?: string }): readonly RouteProviderId[] {
+  const own = st.day !== undefined ? sectionOf(b.trip, { day: st.day, date: st.date })?.routeProviders : undefined;
   return own?.length ? ROUTE_PROVIDERS.filter((p) => own.includes(p)) : ROUTE_PROVIDERS;
 }
 
 /** Varianten (Anbieter × Gewicht) einer Etappe, aus ihrem Fahrzeugprofil und den Anbietern ihres Abschnitts. */
-export function stageVariants(b: TripBundle, st: Pick<Stage, "vehicleId"> & { day?: number }, providers: readonly RouteProviderId[] = stageProviders(b, st)): RouteVariant[] {
+export function stageVariants(b: TripBundle, st: Pick<Stage, "vehicleId"> & { day?: number; date?: string }, providers: readonly RouteProviderId[] = stageProviders(b, st)): RouteVariant[] {
   return routeVariants(stageVehicle(b, st), providers);
 }
 

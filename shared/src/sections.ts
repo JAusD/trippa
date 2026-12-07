@@ -1,47 +1,121 @@
 import type { Poi, Stage, Trip, TripBundle, TripSection } from "./schema.js";
+import { normalizeTrip } from "./store.js";
 
 /**
- * Abschnitte einer Reise (z. B. je Land). Ein Abschnitt beginnt an seinem `startDay` und reicht bis zum Tag
- * vor dem nächsten; Etappen davor gehören zu keinem Abschnitt. Bearbeiten: putSection/deleteSection in edit.ts.
+ * Abschnitte einer Reise (z. B. Anreise, ein Land, Rückreise). Jeder Abschnitt ist ein Zeitraum (startDate bis
+ * endDate); Etappen gehören über ihr Datum dazu. Zwei Zählungen: Tag der Reise (`stage.day`) und Tag im Abschnitt
+ * (dayInSection). Bearbeiten: putSection/deleteSection in edit.ts. Prüfen: sectionIssues.
  */
 
-/** Abschnitte nach Starttag sortiert (auch für alte Reisen ohne das Feld). */
-export function sectionsOf(trip: Pick<Trip, "sections"> | { sections?: TripSection[] }): TripSection[] {
-  return [...(trip.sections ?? [])].sort((a, b) => a.startDay - b.startDay);
+type WithSections = Pick<Trip, "sections"> | { sections?: TripSection[]; startDate?: string; endDate?: string };
+/** Abschnitt mit sicher gesetztem Zeitraum (nach normalizeTrip immer der Fall). */
+export type DatedSection = TripSection & { startDate: string; endDate: string };
+
+export const plusDays = (iso: string, n: number) => {
+  const d = new Date(iso + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+/** Tage von a bis b (b − a). */
+export const daysBetween = (a: string, b: string) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 864e5);
+/** „16.05.“ */
+export const dayMonth = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
+/** „16.05.–30.05.“ bzw. „16.05.“ */
+export const dateRangeText = (a: string, z: string) => (a === z ? dayMonth(a) : `${dayMonth(a)}–${dayMonth(z)}`);
+
+/** Abschnitte nach Beginn sortiert, mit Zeitraum (auch für Abschnitte aus der ersten Version und Reisen ohne das Feld). */
+export function sectionsOf(trip: WithSections): DatedSection[] {
+  const all = trip.sections ?? [];
+  if (all.some((s) => !s.startDate || !s.endDate)) return normalizeTrip(trip as Trip).sections as DatedSection[];
+  return ([...all] as DatedSection[]).sort((a, b) => a.startDate.localeCompare(b.startDate));
 }
 
-/**
- * Abschnitt, zu dem ein Tag gehört (undefined nur ohne Abschnitte). Gibt es Abschnitte, liegt jeder Tag in einem:
- * Der erste Abschnitt gilt immer ab Tag 1, auch wenn ein älterer Eintrag einen späteren Starttag trägt.
- */
-export function sectionOf(trip: Pick<Trip, "sections"> | { sections?: TripSection[] }, day: number): TripSection | undefined {
+/** Datum einer Etappe; fehlt es, gilt Reisebeginn + Tag − 1. */
+export function stageDate(trip: Pick<Trip, "startDate">, st: { day: number; date?: string }): string {
+  return st.date ?? plusDays(trip.startDate, st.day - 1);
+}
+
+/** Abschnitt eines Tages der Reise (Zahl) oder einer Etappe (über ihr Datum); undefined in einer Lücke oder ohne Abschnitte. */
+export function sectionOf(trip: WithSections & { startDate: string }, x: number | { day: number; date?: string }): DatedSection | undefined {
   const all = sectionsOf(trip);
-  let found = all[0];
-  for (const s of all) if (s.startDay <= day) found = s;
-  return found;
+  if (!all.length) return undefined;
+  const d = typeof x === "number" ? plusDays(trip.startDate, x - 1) : stageDate(trip, x);
+  return all.find((s) => s.startDate <= d && d <= s.endDate);
 }
 
-/** Erster und letzter Tag eines Abschnitts; `to` fehlt beim letzten Abschnitt (offen bis zum Reiseende). Der erste beginnt an Tag 1. */
-export function sectionDays(trip: Pick<Trip, "sections"> | { sections?: TripSection[] }, id: string): { from: number; to?: number } | undefined {
-  const all = sectionsOf(trip);
-  const i = all.findIndex((s) => s.id === id);
-  if (i < 0) return undefined;
-  const next = all[i + 1];
-  return { from: i === 0 ? 1 : all[i]!.startDay, ...(next ? { to: next.startDay - 1 } : {}) };
+/** Etappen eines Abschnitts (nach Datum). */
+export function sectionStages(b: TripBundle, id: string): Stage[] {
+  const sec = sectionsOf(b.trip).find((s) => s.id === id);
+  if (!sec) return [];
+  return b.stages.filter((st) => { const d = stageDate(b.trip, st); return sec.startDate <= d && d <= sec.endDate; });
+}
+
+/** Text wie „Tag 4–18 · 16.05.–30.05.“ (Tage der Reise nach den vorhandenen Etappen, dazu der Zeitraum). */
+export function sectionDayText(b: TripBundle, id: string): string {
+  const sec = sectionsOf(b.trip).find((s) => s.id === id);
+  if (!sec) return "";
+  const st = sectionStages(b, id);
+  const dates = dateRangeText(sec.startDate, sec.endDate);
+  if (!st.length) return dates;
+  const a = st[0]!.day, z = st.at(-1)!.day;
+  return `${a === z ? `Tag ${a}` : `Tag ${a}–${z}`} · ${dates}`;
+}
+
+/** Tag im Abschnitt: n-ter Tag von `of` Tagen in `section` (undefined ohne Abschnitt). */
+export function dayInSection(trip: WithSections & { startDate: string }, st: { day: number; date?: string }): { n: number; of: number; section: DatedSection } | undefined {
+  const sec = sectionOf(trip, st);
+  if (!sec) return undefined;
+  return { n: daysBetween(sec.startDate, stageDate(trip, st)) + 1, of: daysBetween(sec.startDate, sec.endDate) + 1, section: sec };
+}
+
+export interface SectionIssue {
+  kind: "gap" | "overlap";
+  /** Zeitraum der Lücke bzw. Überlappung. */
+  from: string; to: string;
+  text: string;
 }
 
 /**
- * Welche Tage wechseln den Abschnitt, wenn `trip` zu `next` wird? Für den Hinweis im Formular,
- * z. B. [{ from: "Highlands", to: "Inseln", days: [6, 7] }]. Neue Abschnitte heißen `to`, Tage ohne Abschnitt „–“.
+ * Prüft die Abschnitte gegen die Reise: Überlappungen zwischen Abschnitten und Lücken (Tage der Reise ohne Abschnitt,
+ * auch am Anfang oder Ende). Ohne Abschnitte keine Hinweise. Zusammen decken die Abschnitte genau die Reise ab,
+ * wenn die Liste leer ist.
  */
-export function sectionMoves(days: number[], trip: { sections?: TripSection[] }, next: { sections?: TripSection[] }): { from: string; to: string; days: number[] }[] {
+export function sectionIssues(trip: WithSections & { startDate: string; endDate: string }): SectionIssue[] {
+  const all = sectionsOf(trip);
+  if (!all.length) return [];
+  const out: SectionIssue[] = [];
+  const gap = (from: string, to: string) => {
+    if (from > to) return;
+    out.push({ kind: "gap", from, to, text: `${dateRangeText(from, to)}: ${from === to ? "Tag liegt" : "Tage liegen"} in keinem Abschnitt.` });
+  };
+  gap(trip.startDate, plusDays(all[0]!.startDate, -1));
+  let reach = all[0]!.endDate, reachName = all[0]!.name;
+  for (const s of all.slice(1)) {
+    if (s.startDate <= reach) {
+      const to = s.endDate < reach ? s.endDate : reach;
+      out.push({ kind: "overlap", from: s.startDate, to, text: `${dateRangeText(s.startDate, to)}: „${reachName}“ und „${s.name}“ überlappen sich.` });
+    } else gap(plusDays(reach, 1), plusDays(s.startDate, -1));
+    if (s.endDate > reach) { reach = s.endDate; reachName = s.name; }
+  }
+  gap(plusDays(reach, 1), trip.endDate);
+  return out;
+}
+
+/**
+ * Welche Etappen wechseln den Abschnitt von `before` zu `after` (gleiche Etappen-IDs)? Für die Vorschau im Formular.
+ * Tage nach der Zählung in `after`. Ohne Abschnitt heißt „kein Abschnitt“.
+ */
+export function sectionMoves(before: TripBundle, after: TripBundle): { from: string; to: string; days: number[] }[] {
   const out: { from: string; to: string; days: number[] }[] = [];
-  for (const d of [...days].sort((a, b) => a - b)) {
-    const a = sectionOf(trip, d), z = sectionOf(next, d);
+  const old = new Map(before.stages.map((s) => [s.id, s]));
+  for (const st of [...after.stages].sort((a, b) => a.day - b.day)) {
+    const o = old.get(st.id);
+    if (!o) continue;
+    const a = sectionOf(before.trip, o), z = sectionOf(after.trip, st);
     if (a?.id === z?.id) continue;
-    const from = a?.name ?? "–", to = z?.name ?? "–";
+    const from = a?.name ?? "kein Abschnitt", to = z?.name ?? "kein Abschnitt";
     const last = out.at(-1);
-    if (last && last.from === from && last.to === to) last.days.push(d); else out.push({ from, to, days: [d] });
+    if (last && last.from === from && last.to === to && last.days.at(-1) === st.day - 1) last.days.push(st.day); else out.push({ from, to, days: [st.day] });
   }
   return out;
 }
@@ -50,31 +124,13 @@ export function sectionMoves(days: number[], trip: { sections?: TripSection[] },
 export function sectionMovesText(m: ReturnType<typeof sectionMoves>): string[] {
   return m.map((x) => {
     const a = x.days[0]!, z = x.days.at(-1)!;
-    const t = a === z ? `Tag ${a} wechselt` : x.days.length === z - a + 1 ? `Tag ${a}–${z} wechseln` : `Tage ${x.days.join(", ")} wechseln`;
-    return `${t} von ${x.from} zu ${x.to}`;
+    return `${a === z ? `Tag ${a} wechselt` : `Tag ${a}–${z} wechseln`} von ${x.from} zu ${x.to}`;
   });
 }
 
-/** Vorschlag für den Namen des Abschnitts, der beim ersten Abschnitt die übrigen Tage aufnimmt: Reisename ohne Jahreszahl. */
+/** Namensvorschlag für einen Abschnitt, der die bisherige Reise aufnimmt: Reisename ohne Jahreszahl. */
 export function restSectionName(trip: Pick<Trip, "name">): string {
   return trip.name.replace(/\s*\b(19|20)\d{2}\b\s*/g, " ").trim() || trip.name;
-}
-
-/** Etappen eines Abschnitts. */
-export function sectionStages(b: TripBundle, id: string): Stage[] {
-  const r = sectionDays(b.trip, id);
-  if (!r) return [];
-  return b.stages.filter((s) => s.day >= r.from && (r.to === undefined || s.day <= r.to));
-}
-
-/** Text wie „Tag 3–7“ (nach den vorhandenen Etappen; ohne Etappen nach dem Starttag). */
-export function sectionDayText(b: TripBundle, id: string): string {
-  const st = sectionStages(b, id);
-  const r = sectionDays(b.trip, id);
-  if (!r) return "";
-  if (!st.length) return `ab Tag ${r.from}`;
-  const a = st[0]!.day, z = st.at(-1)!.day;
-  return a === z ? `Tag ${a}` : `Tag ${a}–${z}`;
 }
 
 /**
@@ -84,11 +140,12 @@ export function sectionDayText(b: TripBundle, id: string): string {
  * Unbekannte ID: die ganze Reise.
  */
 export function sectionView(b: TripBundle, id: string | null | undefined): TripBundle {
-  if (!id || !sectionDays(b.trip, id)) return b;
-  const stages = sectionStages(b, id);
+  const sec = id ? sectionsOf(b.trip).find((s) => s.id === id) : undefined;
+  if (!sec) return b;
+  const stages = sectionStages(b, sec.id);
   const days = new Set(stages.map((s) => s.day));
-  const first = stages[0]?.day ?? sectionDays(b.trip, id)!.from;
-  const before = [...b.stages].filter((s) => s.day < first).sort((a, c) => c.day - a.day)[0];
+  const first = stages[0];
+  const before = first ? [...b.stages].filter((s) => s.day < first.day).sort((a, c) => c.day - a.day)[0] : undefined;
 
   const plannedDay = new Map<string, number>();
   for (const s of b.stages) for (const p of s.poiIds) plannedDay.set(p, s.day);
