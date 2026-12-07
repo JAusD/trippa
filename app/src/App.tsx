@@ -257,7 +257,7 @@ export function App() {
       ) : (
         <main className="body">
           <div className={`side-wrap${sideOpen ? "" : " closed"}`} aria-hidden={!sideOpen}>
-          <Sidebar {...sideProps} routePanel={routeProps && <RouteSection {...routeProps} />} />
+          <Sidebar {...sideProps} routePanel={sideOpen && routeProps && <RouteSection {...routeProps} />} />
           </div>
           <div className="map-wrap">
           <button className="side-toggle" onClick={() => setSideOpen(!sideOpen)}
