@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_POI_CATEGORIES, DEFAULT_STAY_TYPES, Trip, applyChanges, deleteSection, newPoi, newStage, newStay, normalizeTrip,
+  DEFAULT_POI_CATEGORIES, DEFAULT_STAY_TYPES, Trip, addSection, applyChanges, deleteSection, newStage, sectionMoves, sectionMovesText, suggestedDays, newPoi, newStage, newStay, normalizeTrip,
   planPoi, putSection, routeFingerprint, routePoints, sectionDayText, sectionOf, sectionView, setNight, stageProviders, stageVehicle,
   tripVariants, type TripBundle,
 } from "../src/index.js";
@@ -41,8 +41,8 @@ test("Alte Reise ohne Abschnitte: kein Abschnitt, Ansicht ist die ganze Reise", 
 
 test("Abschnitte anlegen: Tage, Ausschnitt mit Gebiet und unveränderter Route", () => {
   let b = bundle();
-  b = applyChanges(b, [putSection(b, { name: "Spanien", startDay: 3, countries: ["es"], routeProviders: ["stadia"], map: "osm" }, "t")]);
-  b = applyChanges(b, [putSection(b, { name: "Frankreich", startDay: 1, countries: ["FR"] }, "t")]);
+  // erster Abschnitt ab Tag 3: Tag 1–2 werden automatisch ein Abschnitt („Frankreich“)
+  b = applyChanges(b, [putSection(b, { name: "Spanien", startDay: 3, countries: ["es"], routeProviders: ["stadia"], map: "osm", restName: "Frankreich" }, "t")]);
   assert.deepEqual(b.trip.sections.map((s) => s.id), ["frankreich", "spanien"]);
   assert.deepEqual(b.trip.sections[1]!.countries, ["ES"]);
   assert.equal(b.trip.sections[0]!.map, undefined);
@@ -73,16 +73,69 @@ test("Abschnitte: gleicher Starttag abgelehnt, Löschen gibt die Tage an den vor
   let b = bundle();
   b = applyChanges(b, [putSection(b, { name: "Frankreich", startDay: 1 }, "t")]);
   b = applyChanges(b, [putSection(b, { name: "Spanien", startDay: 3 }, "t")]);
-  assert.throws(() => putSection(b, { name: "Katalonien", startDay: 3 }, "t"), /beginnen beide an Tag 3/);
+  assert.throws(() => putSection(b, { name: "Katalonien", startDay: 3 }, "t"), /An Tag 3 beginnt schon „Spanien“/);
+  assert.throws(() => putSection(b, { name: "Portugal", startDay: 9 }, "t"), /nur 4 Tage/);
+  // Grenze verschieben: nicht vor den vorigen Abschnitt; der erste bleibt an Tag 1
+  assert.throws(() => putSection(b, { id: "spanien", name: "Spanien", startDay: 1 }, "t"), /nach „Frankreich“ beginnen/);
+  const moved = applyChanges(b, [putSection(b, { id: "spanien", name: "Spanien", startDay: 2 }, "t")]);
+  assert.deepEqual(sectionMovesText(sectionMoves(b.stages.map((s) => s.day), b.trip, moved.trip)), ["Tag 2 wechselt von Frankreich zu Spanien"]);
+  assert.equal(applyChanges(b, [putSection(b, { id: "frankreich", name: "Frankreich", startDay: 2 }, "t")]).trip.sections[0]!.startDay, 1);
   assert.throws(() => putSection(b, { name: "", startDay: 2 }, "t"), /Namen/);
   b = applyChanges(b, [deleteSection(b, "spanien", "t")]);
   assert.equal(sectionOf(b.trip, 4)?.id, "frankreich");
   assert.equal(sectionView(b, "frankreich").stages.length, 4);
 });
 
-test("Tage vor dem ersten Abschnitt gehören zu keinem", () => {
+test("Erster Abschnitt nach Tag 1: übrige Tage werden ein Abschnitt; alte Daten mit späterem Start gelten ab Tag 1", () => {
   let b = bundle();
   b = applyChanges(b, [putSection(b, { name: "Spanien", startDay: 3 }, "t")]);
-  assert.equal(sectionOf(b.trip, 1), undefined);
+  assert.deepEqual(b.trip.sections.map((s) => [s.name, s.startDay]), [["Frankreich und Spanien", 1], ["Spanien", 3]]);
   assert.equal(sectionView(b, "spanien").stages.length, 2);
+  // alter Stand aus Version 1: einziger Abschnitt beginnt an Tag 3
+  const legacy = { ...b, trip: { ...b.trip, sections: [{ id: "spanien", name: "Spanien", startDay: 3, countries: [] }] } };
+  assert.equal(sectionOf(legacy.trip, 1)?.id, "spanien");
+  assert.equal(sectionView(legacy, "spanien").stages.length, 4);
+});
+
+test("Anreise vor der Reise: Tage rücken nach hinten, Daten und IDs bleiben, Rest wird ein Abschnitt", () => {
+  let b = bundle();
+  const before = b.stages.map((s) => ({ id: s.id, date: s.date }));
+  const fp = routeFingerprint(routePoints(b, b.stages[1]!), stageVehicle(b, b.stages[1]!), 4.4);
+  b = applyChanges(b, addSection(b, { name: "Anreise", where: "before", days: 2, countries: ["DE"], restName: "Frankreich und Spanien" }, "t"));
+  assert.deepEqual(b.stages.map((s) => s.day), [1, 2, 3, 4, 5, 6]);
+  assert.equal(b.trip.startDate, "2028-04-29");
+  assert.deepEqual(b.stages.slice(0, 2).map((s) => s.date), ["2028-04-29", "2028-04-30"]);
+  // bisherige Etappen: gleiche IDs und Daten, Tag + 2
+  assert.deepEqual(b.stages.slice(2).map((s) => ({ id: s.id, date: s.date })), before);
+  assert.equal(new Set(b.stages.map((s) => s.id)).size, 6);
+  // eingeplante Sehenswürdigkeiten rücken mit
+  assert.deepEqual(b.pois.filter((p) => p.day).map((p) => p.day).sort(), [3, 6]);
+  assert.deepEqual(b.trip.sections.map((s) => [s.name, s.startDay]), [["Anreise", 1], ["Frankreich und Spanien", 3]]);
+  // Route der früheren Tag-2-Etappe (jetzt Tag 4) unverändert
+  const st = b.stages.find((s) => s.day === 4)!;
+  assert.equal(routeFingerprint(routePoints(b, st), stageVehicle(b, st), 4.4), fp);
+  // neue Etappe hinten: freie ID, Datum nach der letzten
+  const n = newStage(b, "t");
+  assert.equal(n.day, 7);
+  assert.equal(n.date, "2028-05-05");
+  assert.ok(!b.stages.some((s) => s.id === n.id));
+});
+
+test("Rückreise und zweite Anreise mit vorhandenen Abschnitten", () => {
+  let b = bundle();
+  b = applyChanges(b, [putSection(b, { name: "Frankreich", startDay: 1 }, "t")]);
+  b = applyChanges(b, [putSection(b, { name: "Spanien", startDay: 3 }, "t")]);
+  // Reiseende liegt nach der letzten Etappe: vorgeschlagen wird die Lücke
+  assert.equal(suggestedDays(b, "after"), 6);
+  b = applyChanges(b, addSection(b, { name: "Rückreise", where: "after", days: 3 }, "t"));
+  assert.deepEqual(b.trip.sections.map((s) => [s.name, s.startDay]), [["Frankreich", 1], ["Spanien", 3], ["Rückreise", 5]]);
+  assert.equal(b.stages.at(-1)!.date, "2028-05-07");
+  assert.equal(b.trip.endDate, "2028-05-10");
+  b = applyChanges(b, addSection(b, { name: "Anreise", where: "before", days: 1 }, "t"));
+  assert.deepEqual(b.trip.sections.map((s) => [s.name, s.startDay]), [["Anreise", 1], ["Frankreich", 2], ["Spanien", 4], ["Rückreise", 6]]);
+  assert.equal(sectionDayText(b, "frankreich"), "Tag 2–3");
+  // ersten Abschnitt löschen: seine Tage gehen an den nächsten
+  b = applyChanges(b, [deleteSection(b, "anreise", "t")]);
+  assert.equal(b.trip.sections[0]!.startDay, 1);
+  assert.equal(sectionOf(b.trip, 1)?.id, "frankreich");
 });

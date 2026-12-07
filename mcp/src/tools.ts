@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  AMENITY_ICONS, DogPolicy, Poi, Priority, Stage, Stay, Trip, Vehicle, VehicleProfile, defaultVehicle, newTrip, prefsText, stageVehicle, tripWith, sectionOf, sectionDayText, sectionsOf, sectionView, stageProviders,
+  AMENITY_ICONS, DogPolicy, Poi, Priority, Stage, Stay, Trip, Vehicle, VehicleProfile, defaultVehicle, newTrip, prefsText, stageVehicle, tripWith, sectionOf, sectionDayText, sectionsOf, sectionView, stageProviders, addSection, applyChanges,
   NO_DIMENSIONS, PROVIDER_INFO, PinchCause, answerPinchCheck, googleMapsLink, osmLink, ROUTE_PROVIDERS, applyPatch, computeRoute, distanceKm, isStale, routePoints, routeWeights, slugify, storeRoute, toKml,
   type ItemKind, type RouteKeys, type RouteProviderId, type Store, type TripBundle,
 } from "@trippa/shared";
@@ -232,7 +232,9 @@ export const TOOLS = [
     input: { tripId, ...StageFields.shape },
     async run(ctx, { tripId: tid, ...fields }) {
       const b = await bundle(ctx, tid);
-      const st = Stage.parse({ ...fields, id: stageId(fields.day), updatedAt: now(), updatedBy: ctx.actor });
+      // ID der vorhandenen Etappe dieses Tages behalten (nach eingefügten Anreisetagen trägt z. B. Tag 4 die ID tag-01)
+      const id = b.stages.find((s) => s.day === fields.day)?.id ?? uniqueId(stageId(fields.day), b.stages);
+      const st = Stage.parse({ ...fields, id, updatedAt: now(), updatedBy: ctx.actor });
       await assertRefs(b, st);
       await ctx.store.putItem(tid, "stages", st);
       return st;
@@ -246,7 +248,9 @@ export const TOOLS = [
     async run(ctx, { tripId: tid, day, patch, unset: u }) {
       const b = await bundle(ctx, tid);
       await assertRefs(b, patch);
-      return patchItem(ctx, tid, "stages", stageId(day), patch, u);
+      const st = b.stages.find((s) => s.day === day);
+      if (!st) throw new Error(`Etappe für Tag ${day} gibt es nicht. Mit set_stage anlegen.`);
+      return patchItem(ctx, tid, "stages", st.id, patch, u);
     },
   }),
 
@@ -408,6 +412,33 @@ export const TOOLS = [
       const trip = tripWith(b.trip, rest as Partial<Trip>, ctx.actor);
       await ctx.store.putTrip(trip);
       return trip;
+    },
+  }),
+
+  def({
+    name: "add_section", title: "Abschnitt anlegen",
+    description: "Legt einen Abschnitt der Reise an (z. B. ein Land, die Anreise oder die Rückreise). where=day: ab einem bestehenden Tag (startDay). " +
+      "where=before: days neue, leere Tage vor Tag 1 (Anreise); alle Tage rücken nach hinten, ihre Daten bleiben, der Reisebeginn rückt vor. " +
+      "where=after: days neue Tage nach dem letzten Tag (Rückreise), das Reiseende wird bei Bedarf verlängert. " +
+      "Hat die Reise noch keine Abschnitte, werden die übrigen Tage ein eigener Abschnitt (restName, Standard: Reisename ohne Jahr). Ändern oder löschen: update_trip mit sections.",
+    input: {
+      tripId, name: z.string(), where: z.enum(["day", "before", "after"]),
+      startDay: z.number().int().positive().optional().describe("nur where=day"),
+      days: z.number().int().positive().max(60).optional().describe("nur before/after; Standard: Lücke zum Reisebeginn bzw. -ende, sonst 1"),
+      countries: z.array(z.string()).optional().describe("ISO-Kürzel, z. B. FR"),
+      map: z.string().optional(), routeProviders: z.array(z.enum(ROUTE_PROVIDERS)).optional(),
+      staySources: z.array(z.enum(["park4night", "ioverlander", "eigene", "andere"])).optional(),
+      restName: z.string().optional(),
+    },
+    async run(ctx, { tripId: tid, ...f }) {
+      const b = await bundle(ctx, tid);
+      const changes = addSection(b, f, ctx.actor);
+      for (const c of changes) {
+        if (c.op === "trip") await ctx.store.putTrip(c.trip);
+        else if (c.op === "put") await ctx.store.putItem(tid, c.kind, c.item as never);
+      }
+      const nb = applyChanges(b, changes);
+      return { sections: sectionsOf(nb.trip).map((x) => ({ id: x.id, name: x.name, days: sectionDayText(nb, x.id) })), startDate: nb.trip.startDate, endDate: nb.trip.endDate, stages: nb.stages.length };
     },
   }),
 

@@ -10,20 +10,54 @@ export function sectionsOf(trip: Pick<Trip, "sections"> | { sections?: TripSecti
   return [...(trip.sections ?? [])].sort((a, b) => a.startDay - b.startDay);
 }
 
-/** Abschnitt, zu dem ein Tag gehört (undefined vor dem ersten Abschnitt oder ohne Abschnitte). */
+/**
+ * Abschnitt, zu dem ein Tag gehört (undefined nur ohne Abschnitte). Gibt es Abschnitte, liegt jeder Tag in einem:
+ * Der erste Abschnitt gilt immer ab Tag 1, auch wenn ein älterer Eintrag einen späteren Starttag trägt.
+ */
 export function sectionOf(trip: Pick<Trip, "sections"> | { sections?: TripSection[] }, day: number): TripSection | undefined {
-  let found: TripSection | undefined;
-  for (const s of sectionsOf(trip)) if (s.startDay <= day) found = s;
+  const all = sectionsOf(trip);
+  let found = all[0];
+  for (const s of all) if (s.startDay <= day) found = s;
   return found;
 }
 
-/** Erster und letzter Tag eines Abschnitts; `to` fehlt beim letzten Abschnitt (offen bis zum Reiseende). */
+/** Erster und letzter Tag eines Abschnitts; `to` fehlt beim letzten Abschnitt (offen bis zum Reiseende). Der erste beginnt an Tag 1. */
 export function sectionDays(trip: Pick<Trip, "sections"> | { sections?: TripSection[] }, id: string): { from: number; to?: number } | undefined {
   const all = sectionsOf(trip);
   const i = all.findIndex((s) => s.id === id);
   if (i < 0) return undefined;
   const next = all[i + 1];
-  return { from: all[i]!.startDay, ...(next ? { to: next.startDay - 1 } : {}) };
+  return { from: i === 0 ? 1 : all[i]!.startDay, ...(next ? { to: next.startDay - 1 } : {}) };
+}
+
+/**
+ * Welche Tage wechseln den Abschnitt, wenn `trip` zu `next` wird? Für den Hinweis im Formular,
+ * z. B. [{ from: "Highlands", to: "Inseln", days: [6, 7] }]. Neue Abschnitte heißen `to`, Tage ohne Abschnitt „–“.
+ */
+export function sectionMoves(days: number[], trip: { sections?: TripSection[] }, next: { sections?: TripSection[] }): { from: string; to: string; days: number[] }[] {
+  const out: { from: string; to: string; days: number[] }[] = [];
+  for (const d of [...days].sort((a, b) => a - b)) {
+    const a = sectionOf(trip, d), z = sectionOf(next, d);
+    if (a?.id === z?.id) continue;
+    const from = a?.name ?? "–", to = z?.name ?? "–";
+    const last = out.at(-1);
+    if (last && last.from === from && last.to === to) last.days.push(d); else out.push({ from, to, days: [d] });
+  }
+  return out;
+}
+
+/** „Tag 6–7 wechseln von Highlands zu Inseln“ */
+export function sectionMovesText(m: ReturnType<typeof sectionMoves>): string[] {
+  return m.map((x) => {
+    const a = x.days[0]!, z = x.days.at(-1)!;
+    const t = a === z ? `Tag ${a} wechselt` : x.days.length === z - a + 1 ? `Tag ${a}–${z} wechseln` : `Tage ${x.days.join(", ")} wechseln`;
+    return `${t} von ${x.from} zu ${x.to}`;
+  });
+}
+
+/** Vorschlag für den Namen des Abschnitts, der beim ersten Abschnitt die übrigen Tage aufnimmt: Reisename ohne Jahreszahl. */
+export function restSectionName(trip: Pick<Trip, "name">): string {
+  return trip.name.replace(/\s*\b(19|20)\d{2}\b\s*/g, " ").trim() || trip.name;
 }
 
 /** Etappen eines Abschnitts. */
