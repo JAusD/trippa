@@ -116,6 +116,23 @@ Jede Reise hat eine Liste von Fahrzeugprofilen (`trip.vehicles`): Maße, Gewicht
 
 Alte Reisen mit nur `vehicle` laufen ohne Migration weiter: Beim Lesen entsteht daraus das Profil „standard“, bereits berechnete Routen bleiben aktuell. Die App schreibt `vehicle` weiter als Kopie des Standardprofils, damit ältere Versionen nicht abstürzen.
 
+## Landesinfo
+
+Die Titelleiste hat den Knopf **Länder**: links die Länderliste (die Länder der Reise zuerst), rechts die Hinweise des gewählten Landes, nach Kapiteln geordnet (Notfall, Einreise, Verkehrsregeln, Umweltzonen, Maut, Fähren, Nahverkehr, Alltag, Gesundheit). Keine Karte, nur Text mit Quelle.
+
+- **Jeder Hinweis trägt seine Quelle und ein Prüfdatum.** Daraus rechnet die App die Ampel: grün aktuell, gelb Prüfung fällig (letzter Monat der Frist), rot veraltet. Die Fristen je Kapitel stehen in `shared/src/countries.ts` (`TOPIC_MONTHS`), die Hinweise selbst in `shared/src/country-data.ts`. Verbindlich ist immer die verlinkte Quelle.
+- **Teilgebiete**: Schottland, England, Wales und Nordirland haben eigene Hinweise (Promillegrenze, Umweltzonen, Fähren). Ohne Auswahl stehen alle da, jeder mit seinem Gebiet; die Auswahl oben rechts schränkt ein.
+- **Länder der Reise** werden aus den Etappenpunkten, Plätzen und Zielen berechnet (`@rapideditor/country-coder`, lokal und ohne Serverabfrage) und um die Länder der Abschnitte ergänzt. Nur durchfahrene Länder sind als „Durchfahrt“ gekennzeichnet.
+- **Filter**: Standardmäßig erscheinen nur Hinweise, die zum Standardfahrzeug, zum Hund und zur Reisezeit passen (z. B. Tempolimit über 3,5 t, Winterreifen). Der Haken darüber zeigt wieder alles.
+
+### Reisewarnungen
+
+Die Warnstufen kommen beim Start der App im Hintergrund von zwei amtlichen Quellen: [Auswärtiges Amt (OpenData)](https://www.auswaertiges-amt.de/de/service/opendata/open-data-schnittstelle-736118) und der [GOV.UK Content API](https://content-api.publishing.service.gov.uk/) für die britischen Reisehinweise (Open Government Licence v3.0). Der Abruf verzögert den Start nicht und läuft höchstens alle sechs Stunden; solange er läuft, sagt die Länderseite das. Geht er nicht (kein Netz, keine CORS-Freigabe), bleibt der zwischengespeicherte Stand stehen, mit Hinweis.
+
+Die Nutzungsbedingungen des Auswärtigen Amts erlauben keine gekürzte oder veränderte Wiedergabe. Trippa zeigt deshalb nur Warnstufe und Datum und verlinkt den Volltext.
+
+Im lokalen Modus laufen beide Abrufe über den Entwicklungsserver (`/api/advisory/...` in `app/vite.config.ts`), weil der Browser sie sonst wegen CORS blockiert.
+
 ## Park4Night-Daten
 
 Park4Night hat keine offizielle API, und die Nutzungsbedingungen erlauben kein Kopieren der Datenbank. Trippa speichert pro Platz die ID, den Link und nur die für eure Planung nötigen Merkmale, abgerufen einzeln und bei Bedarf. Kein Massenimport, keine Beschreibungen oder Fotos.

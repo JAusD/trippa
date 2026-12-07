@@ -15,6 +15,8 @@ import { createTrip, deleteTrip, save as saveChanges } from "./write";
 import { TripManager, type ManagerTab } from "./TripManager";
 import { defaultVehicle, prefsText, sectionDayText, sectionOf, sectionView, sectionsOf, type Trip } from "@trippa/shared/browser";
 import { initialPoiFilter, initialStayFilter, poiVisible, stayVisible, type PoiFilter, type Selection, type StayFilter, type Tab } from "./model";
+import { CountryView } from "./CountryView";
+import { useAdvisories, useTripCountries } from "./countries";
 
 const saved = (k: string) => localStorage.getItem(`trippa.${k}`) ?? undefined;
 const de = (n: number) => n.toLocaleString("de-DE");
@@ -43,6 +45,10 @@ export function App() {
   const [stayFilter, setStayFilter] = useState<StayFilter | null>(null);
   const [providerId, setProviderId] = useState<string>(() => defaultProvider(saved("map")));
   const [notice, setNotice] = useState<string>();
+  // Landesinfo: eigener Bereich neben der Karte
+  const [showCountries, setShowCountries] = useState(false);
+  const { countries: tripCountryList, loading: derivingCountries } = useTripCountries(bundle);
+  const advisories = useAdvisories(useMemo(() => tripCountryList.map((c) => c.id), [tripCountryList]));
 
   // Abschnitt der Reise, der gezeigt wird (null = gesamte Reise); je Reise gespeichert
   const [sectionRaw, setSectionRaw] = useState<string | null>(() => (tripId ? saved(`section.${tripId}`) ?? null : null));
@@ -298,6 +304,7 @@ export function App() {
       {tripSelect && <label className="set-row"><span>Reise</span>{tripSelect}</label>}
       {sectionSelect && <label className="set-row"><span>Abschnitt</span>{sectionSelect}</label>}
       <div className="set-row"><span>Verwalten</span>{manageBtn}</div>
+      <div className="set-row"><span>Landesinfo</span><button className="btn ghost" onClick={() => setShowCountries(true)}>Länder</button></div>
       <div className="set-row"><span>Daten</span>{account}</div>
       <button className="link-btn" onClick={() => setTopOpen(true)}>Titelleiste wieder einblenden</button>
     </>
@@ -319,6 +326,8 @@ export function App() {
             {bundle!.trip.vehicles.length > 1 ? ` · +${bundle!.trip.vehicles.length - 1}` : ""}
           </button>
         )}
+        <button className={`btn ghost${showCountries ? " on" : ""}`} onClick={() => setShowCountries((x) => !x)}
+          title="Landesinfo: Notruf, Einreise, Verkehrsregeln, Maut, Fähren">Länder</button>
         <div className="spacer" />
         {mapSelect}
         {account}
@@ -346,6 +355,11 @@ export function App() {
             : authReady && trips.length === 0 ? <><EmptyHint loggedIn={user?.email ?? null} />{canEdit && <button className="btn" onClick={() => setManager("trips")}>Neue Reise anlegen</button>}</>
             : <p>Lädt …</p>}
         </div>
+      ) : showCountries ? (
+        <main className="body">
+          <CountryView bundle={bundle} tripCountries={tripCountryList} deriving={derivingCountries}
+            advisories={advisories} onClose={() => setShowCountries(false)} />
+        </main>
       ) : (
         <main className="body">
           <div className={`side-wrap${sideOpen ? "" : " closed"}`} aria-hidden={!sideOpen}>
