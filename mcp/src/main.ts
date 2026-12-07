@@ -10,6 +10,7 @@
  *   TRIPPA_GOOGLE_KEY       API-Schlüssel Google Routes API (Pkw-Vergleich, optional)
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { actorFromEnv, storeFromEnv } from "@trippa/shared";
 import { TOOLS, type Ctx } from "./tools.js";
@@ -20,7 +21,8 @@ const ctx: Ctx = {
 };
 const server = new McpServer(
   { name: "trippa", version: "0.1.0" },
-  { instructions: "Werkzeuge zum Planen von Wohnmobilreisen: Etappen, Übernachtungsplätze und Sehenswürdigkeiten (Must/Should/Could). Zuerst list_trips und get_trip aufrufen, um IDs, Kategorien und Platztypen zu kennen." },
+  { instructions: "Werkzeuge zum Planen von Wohnmobilreisen: Etappen, Übernachtungsplätze und Sehenswürdigkeiten (Must/Should/Could). Zuerst list_trips und get_trip aufrufen, um IDs, Kategorien und Platztypen zu kennen. " +
+    "Offene Engstellen-Recherchen (Aufträge aus der App) mit list_pinch_checks abfragen und mit answer_pinch_check beantworten; wenn die Person nach Engstellen, Umfahrungen oder offenen Recherchen fragt, zuerst list_pinch_checks aufrufen." },
 );
 
 for (const t of TOOLS) {
@@ -38,5 +40,28 @@ for (const t of TOOLS) {
     },
   );
 }
+
+// Vorlage für Claude Desktop („+“ → trippa → Engstellen recherchieren): erledigt alle offenen Aufträge
+server.registerPrompt(
+  "engstellen_recherchieren",
+  {
+    title: "Engstellen recherchieren",
+    description: "Erledigt die offenen Engstellen-Recherchen einer Reise (Aufträge aus der App).",
+    argsSchema: { tripId: z.string().optional().describe("ID der Reise; leer = alle Reisen") },
+  },
+  ({ tripId }) => ({
+    messages: [{
+      role: "user" as const,
+      content: {
+        type: "text" as const,
+        text: `Erledige die offenen Engstellen-Recherchen ${tripId ? `der Reise ${tripId}` : "aller Reisen (zuerst list_trips)"} mit dem trippa-MCP-Server: ` +
+          "1. list_pinch_checks mit status=offen aufrufen. 2. Für jeden Auftrag mit der Websuche den Grund suchen, warum die schwere Route den Abschnitt meidet " +
+          "(Brücken mit Gewichtsgrenze, Höhen-/Längen-/Breitenbeschränkungen, Lkw-Verbote, Baustellen, Sperrungen; Straßen in roads, Koordinaten mid, OSM-Befund in osm). " +
+          "3. Ergebnis mit answer_pinch_check eintragen: kurze deutsche Zusammenfassung, Ursache, ob es unser Fahrzeug betrifft, Gültigkeit und Quellen-Links. " +
+          "Zum Schluss eine kurze Übersicht der Ergebnisse geben.",
+      },
+    }],
+  }),
+);
 
 await server.connect(new StdioServerTransport());

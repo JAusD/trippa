@@ -62,6 +62,8 @@ export function MapView({ bundle, scope = "", pois, stays, tab, selection, provi
   const fromMap = useRef(false);
   /** Zuletzt eingepasste Ansicht (Reise|Tab). */
   const lastView = useRef("");
+  /** Ausschnitt vor dem Einpassen auf eine Etappe; beim Zurück zur Liste wird er wiederhergestellt. */
+  const savedCam = useRef<{ center: maplibregl.LngLat; zoom: number; bearing: number; pitch: number } | null>(null);
 
   // Karte einmal anlegen
   useEffect(() => {
@@ -255,7 +257,8 @@ export function MapView({ bundle, scope = "", pois, stays, tab, selection, provi
     if (!b.contains(draftPos)) m.easeTo({ center: draftPos, duration: 400 });
   }, [draftPos?.[0], draftPos?.[1]]);
 
-  // Ausschnitt an Auswahl anpassen. Wird eine Auswahl nur geschlossen (gleicher Tab, gleiche Reise), bleibt der Ausschnitt.
+  // Ausschnitt an Auswahl anpassen. Wird eine Etappe geschlossen (gleicher Tab, gleiche Reise), kehrt die Karte
+  // zum Ausschnitt von vorher zurück; sonst bleibt der Ausschnitt.
   useEffect(() => {
     const m = map.current;
     if (!m) return;
@@ -264,7 +267,14 @@ export function MapView({ bundle, scope = "", pois, stays, tab, selection, provi
     lastView.current = view;
     const clicked = fromMap.current;
     fromMap.current = false;
-    if (sameView && (!selection || clicked)) return;
+    if (!sameView) savedCam.current = null;
+    if (sameView && !selection) {
+      const cam = savedCam.current;
+      savedCam.current = null;
+      if (cam) m.easeTo({ ...cam, duration: 600 });
+      return;
+    }
+    if (sameView && clicked) return;
     const b = new LngLatBounds();
     // Rand von 7 % der Kartengröße, damit Route und Ziele den Platz nutzen, ohne am Rand zu kleben
     const box = m.getContainer();
@@ -273,6 +283,8 @@ export function MapView({ bundle, scope = "", pois, stays, tab, selection, provi
     const addLines = (day?: number) => (linesRef.current ?? []).filter((l) => day === undefined || l.day === day)
       .forEach((l) => l.coords.forEach(([la, lo]) => b.extend([lo, la])));
     if (selection?.kind === "stage") {
+      // nur den ersten Ausschnitt merken (Tag 3 → Tag 4 → Liste führt zurück zum Ausschnitt vor Tag 3)
+      if (sameView && !savedCam.current) savedCam.current = { center: m.getCenter(), zoom: m.getZoom(), bearing: m.getBearing(), pitch: m.getPitch() };
       addLines(selection.day);
       const st = bundle.stages.find((s) => s.day === selection.day);
       st?.waypoints.forEach(([la, lo]) => b.extend([lo, la]));

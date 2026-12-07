@@ -10,6 +10,12 @@ const CAUSE: Record<PinchCause, string> = {
 const RELEVANT = { ja: "betrifft euer Fahrzeug", nein: "betrifft euer Fahrzeug nicht", unklar: "ob es euch betrifft, ist unklar" } as const;
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("de-DE", { day: "numeric", month: "short", year: "numeric" });
 
+/** Satz zum Einfügen in Claude Desktop (gleichbedeutend mit der MCP-Vorlage „Engstellen recherchieren“). */
+const claudeAsk = (tripId: string) =>
+  `Erledige mit dem trippa-MCP-Server die offenen Engstellen-Recherchen der Reise ${tripId}: list_pinch_checks (status offen), ` +
+  "für jeden Auftrag per Websuche die Ursache klären (Brücken, Gewichts-/Höhen-/Längenbeschränkungen, Lkw-Verbote, Baustellen, Sperrungen) " +
+  "und das Ergebnis mit answer_pinch_check eintragen, mit Quellen.";
+
 /** OSM-Befunde dieser Sitzung (je Engstelle nur eine Abfrage). */
 const osmCache = new Map<string, OsmCheck | string>();
 
@@ -30,6 +36,7 @@ export function PinchPanel({ bundle, routes: r, item, canSave }: Props) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     setNote(""); setErr(undefined);
@@ -115,7 +122,13 @@ export function PinchPanel({ bundle, routes: r, item, canSave }: Props) {
         {c?.status === "offen" && (
           <>
             <p><span className="badge open">offen</span> seit {fmtDate(c.requestedAt)} ({c.requestedBy}){c.note ? `: „${c.note}“` : ""}</p>
-            <p className="route-hint">Sag in Claude (mit dem trippa-MCP-Server): „Erledige die offenen Engstellen-Recherchen für {bundle.trip.name}“. Das Ergebnis erscheint dann hier.</p>
+            <p className="route-hint">
+              Claude erledigt den Auftrag, sobald du es in Claude Desktop (mit dem trippa-MCP-Server) anstößt:
+              über „+“ → trippa → „Engstellen recherchieren“ oder mit dem kopierten Satz. Das Ergebnis erscheint dann hier.
+            </p>
+            <button className="btn small ghost" onClick={() => { void navigator.clipboard?.writeText(claudeAsk(bundle.trip.id)); setCopied(true); }}>
+              {copied ? "Kopiert ✓" : "Auftrag für Claude kopieren"}
+            </button>
           </>
         )}
         {c?.status === "erledigt" && c.answer && (
