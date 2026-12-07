@@ -21,6 +21,7 @@
     "build": "tsc -p ."
   },
   "dependencies": {
+    "@rapideditor/country-coder": "^6.0.0",
     "firebase-admin": "^13.4.0",
     "zod": "^4.1.0"
   }

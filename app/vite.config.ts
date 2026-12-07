@@ -93,8 +93,25 @@ function readBody(req: IncomingMessage): Promise<string> {
   });
 }
 
+/**
+ * Lokal die amtlichen Reisehinweise durchreichen, weil der Browser sie sonst wegen CORS nicht laden darf.
+ * Abgerufen wird nur, was die Länderseite braucht: die Warnstufen und der Stand, nicht die Volltexte.
+ */
+const advisoryProxy = {
+  "/api/advisory/aa": {
+    target: "https://www.auswaertiges-amt.de",
+    changeOrigin: true,
+    rewrite: () => "/opendata/travelwarning",
+  },
+  "/api/advisory/fcdo": {
+    target: "https://www.gov.uk",
+    changeOrigin: true,
+    rewrite: (path: string) => path.replace("/api/advisory/fcdo", "/api/content/foreign-travel-advice"),
+  },
+};
+
 export default defineConfig({
   plugins: [react(), localData()],
-  server: { port: 5173 },
+  server: { port: 5173, proxy: advisoryProxy },
   build: { chunkSizeWarningLimit: 2500 },
 });
