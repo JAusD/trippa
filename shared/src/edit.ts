@@ -1,7 +1,11 @@
-import { applyPatch } from "./store.js";
-import { PinchCheck, Poi, Stage, Stay, slugify, type ItemKind, type ItemOf, type OsmFinding, type TripBundle } from "./schema.js";
+import { applyPatch, normalizeTrip } from "./store.js";
+import {
+  PinchCheck, Poi, Stage, Stay, Trip, VehicleProfile, DEFAULT_ROUTE_PREFS, slugify,
+  type ItemKind, type ItemOf, type OsmFinding, type TripBundle,
+} from "./schema.js";
+import { DEFAULT_POI_CATEGORIES, DEFAULT_STAY_TYPES } from "./categories.js";
 import { matchPinchCheck, pinchId, sectionPoints } from "./pinch.js";
-import { fmtDriveTime, toStageRoute, type RouteResult } from "./routing.js";
+import { defaultVehicle, fmtDriveTime, routeWeights, stageVehicle, toStageRoute, type RouteResult } from "./routing.js";
 
 /**
  * Bearbeitungsschritte ohne Speicherzugriff (laufen im Browser und in Node).
@@ -9,7 +13,9 @@ import { fmtDriveTime, toStageRoute, type RouteResult } from "./routing.js";
  */
 export type Change =
   | { op: "put"; kind: ItemKind; item: ItemOf<ItemKind> }
-  | { op: "delete"; kind: ItemKind; id: string };
+  | { op: "delete"; kind: ItemKind; id: string }
+  /** Reisedokument ersetzen (Name, Zeitraum, Fahrzeugprofile …). */
+  | { op: "trip"; trip: Trip };
 
 const now = () => new Date().toISOString();
 
@@ -88,9 +94,12 @@ export function storeRoute(b: TripBundle, day: number, r: RouteResult, by: strin
   const st = b.stages.find((s) => s.day === day);
   if (!st) throw new Error(`Etappe für Tag ${day} gibt es nicht.`);
   const sr = toStageRoute(r);
-  const routes = [...st.routes.filter((x) => !(x.provider === sr.provider && x.weightT === sr.weightT)), sr]
+  const v = stageVehicle(b, st);
+  // Routen mit Gewichten, die zum Profil der Etappe nicht (mehr) passen, fallen weg (z. B. nach Profilwechsel).
+  const weights = new Set(routeWeights(v));
+  const routes = [...st.routes.filter((x) => weights.has(x.weightT) && !(x.provider === sr.provider && x.weightT === sr.weightT)), sr]
     .sort((a, c) => c.weightT - a.weightT);
-  const main = sr.weightT === b.trip.vehicle.weightT ? { km: Math.round(sr.km), driveTime: fmtDriveTime(sr.minutes) } : {};
+  const main = sr.weightT === v.weightT ? { km: Math.round(sr.km), driveTime: fmtDriveTime(sr.minutes) } : {};
   return patchItem(b, "stages", st.id, { routes, ...main }, by);
 }
 
@@ -158,10 +167,88 @@ export function remove(b: TripBundle, kind: ItemKind, id: string, by: string): C
   return out;
 }
 
+// ---------- Reisen ----------
+
+/**
+ * Reisedokument mit Änderungen; prüft gegen das Schema und setzt updatedAt/updatedBy.
+ * `vehicle` spiegelt immer die Maße des Standardprofils (für ältere App- und MCP-Versionen).
+ */
+export function tripWith(trip: Trip, patch: Partial<Trip>, by: string): Trip {
+  const t = normalizeTrip({ ...trip, ...patch });
+  const { id: _i, name: _n, prefs: _p, ...dims } = defaultVehicle(t);
+  return Trip.parse({ ...t, vehicle: dims, updatedAt: now(), updatedBy: by });
+}
+
+export function patchTrip(b: TripBundle, patch: Partial<Trip>, by: string): Change {
+  if (patch.startDate && patch.endDate && patch.endDate < patch.startDate) throw new Error("Das Ende liegt vor dem Beginn.");
+  return { op: "trip", trip: tripWith(b.trip, patch, by) };
+}
+
+/**
+ * Neue, leere Reise. Mit Vorlage (z. B. der gerade offenen Reise) werden Fahrzeugprofile, Kategorien,
+ * Platztypen, Mitglieder und Standardkarte übernommen; sonst Standardwerte.
+ */
+export function newTrip(f: { name: string; startDate: string; endDate: string; note?: string }, taken: { id: string }[], by: string, template?: Trip): Trip {
+  if (!f.name.trim()) throw new Error("Bitte einen Namen eingeben.");
+  if (!f.startDate || !f.endDate) throw new Error("Bitte Beginn und Ende angeben.");
+  if (f.endDate < f.startDate) throw new Error("Das Ende liegt vor dem Beginn.");
+  const tpl = template ? normalizeTrip(template) : undefined;
+  const members = [...new Set([...(tpl?.members ?? []), ...(by.includes("@") ? [by] : [])])];
+  const base = {
+    id: uniqueId(slugify(f.name), taken), name: f.name.trim(), startDate: f.startDate, endDate: f.endDate,
+    ...(f.note?.trim() ? { note: f.note.trim() } : {}),
+    members, defaultMap: tpl?.defaultMap ?? "google",
+    poiCategories: tpl?.poiCategories ?? DEFAULT_POI_CATEGORIES, stayTypes: tpl?.stayTypes ?? DEFAULT_STAY_TYPES,
+    vehicles: tpl?.vehicles ?? [], defaultVehicleId: tpl?.defaultVehicleId,
+  };
+  return tripWith(base as Trip, {}, by);
+}
+
+/** Werte für ein neues Profil (Maße wie das Standardprofil der Reise, ohne Wünsche). */
+export function vehicleTemplate(b: TripBundle): Omit<VehicleProfile, "id"> {
+  const { id: _i, ...d } = defaultVehicle(b.trip);
+  return { ...d, name: "", prefs: { ...DEFAULT_ROUTE_PREFS } };
+}
+
+/**
+ * Legt ein Fahrzeugprofil an (ohne id) oder ersetzt es (mit id). `makeDefault` macht es zum Standard der Reise.
+ * Ändern sich Maße oder Wünsche, zeigt die App die Routen der betroffenen Etappen als veraltet.
+ */
+export function putVehicle(b: TripBundle, v: Omit<VehicleProfile, "id"> & { id?: string }, by: string, makeDefault = false): Change {
+  const t = normalizeTrip(b.trip);
+  if (!v.name?.trim()) throw new Error("Bitte einen Namen für das Fahrzeug eingeben.");
+  const id = v.id ?? uniqueId(slugify(v.name), t.vehicles);
+  const prof = VehicleProfile.parse({ ...v, id, name: v.name.trim() });
+  const vehicles = t.vehicles.some((x) => x.id === id) ? t.vehicles.map((x) => (x.id === id ? prof : x)) : [...t.vehicles, prof];
+  return { op: "trip", trip: tripWith(t, { vehicles, ...(makeDefault ? { defaultVehicleId: id } : {}) }, by) };
+}
+
+/** Löscht ein Profil; Etappen, die es nutzten, fahren danach mit dem Standardprofil. Das letzte Profil bleibt. */
+export function deleteVehicle(b: TripBundle, id: string, by: string): Change[] {
+  const t = normalizeTrip(b.trip);
+  if (!t.vehicles.some((v) => v.id === id)) throw new Error(`Fahrzeug ${id} nicht gefunden.`);
+  if (t.vehicles.length === 1) throw new Error("Das letzte Fahrzeug kann nicht gelöscht werden.");
+  const vehicles = t.vehicles.filter((v) => v.id !== id);
+  const out: Change[] = [{ op: "trip", trip: tripWith(t, { vehicles, defaultVehicleId: t.defaultVehicleId === id ? vehicles[0]!.id : t.defaultVehicleId }, by) }];
+  for (const s of b.stages) if (s.vehicleId === id) out.push(patchItem(b, "stages", s.id, { vehicleId: null }, by));
+  return out;
+}
+
+/** Fahrzeug einer Etappe wählen (null = Standardprofil der Reise). */
+export function setStageVehicle(b: TripBundle, day: number, vehicleId: string | null, by: string): Change[] {
+  const st = b.stages.find((s) => s.day === day);
+  if (!st) throw new Error(`Etappe für Tag ${day} gibt es nicht.`);
+  if (vehicleId && !normalizeTrip(b.trip).vehicles.some((v) => v.id === vehicleId)) throw new Error(`Fahrzeug ${vehicleId} nicht gefunden.`);
+  if ((st.vehicleId ?? null) === vehicleId) return [];
+  return [patchItem(b, "stages", st.id, { vehicleId }, by)];
+}
+
+
 /** Wendet Änderungen auf ein Bündel im Speicher an (für sofortige Anzeige und Tests). */
 export function applyChanges(b: TripBundle, changes: Change[]): TripBundle {
   const next: TripBundle = { trip: b.trip, stages: [...b.stages], stays: [...b.stays], pois: [...b.pois] };
   for (const c of changes) {
+    if (c.op === "trip") { next.trip = c.trip; continue; }
     const list = next[c.kind] as { id: string }[];
     const id = c.op === "put" ? c.item.id : c.id;
     const i = list.findIndex((x) => x.id === id);

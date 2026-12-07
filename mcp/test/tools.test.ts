@@ -81,3 +81,29 @@ test("Engstellen-Recherche: offene Aufträge lesen und beantworten", async () =>
   const t = await run("get_trip", { tripId: "pinch-test" });
   assert.deepEqual(t.stages[0].pinchChecks, { offen: 0, erledigt: 1 });
 });
+
+test("Fahrzeugprofile über MCP: altes vehicle-Format, Profile, Etappe, Route", async () => {
+  await call("create_trip", { name: "Profile 2029", startDate: "2029-06-01", endDate: "2029-06-10", vehicle: { lengthM: 6, heightM: 2.9, weightT: 3.8, dog: false } });
+  let t = await call("get_trip", { tripId: "profile-2029" });
+  assert.equal(t.vehicles.length, 1);
+  assert.equal(t.vehicles[0].lengthM, 6);
+  // altes update_trip mit vehicle ändert das Standardprofil
+  await call("update_trip", { tripId: "profile-2029", patch: { vehicle: { lengthM: 6.5, heightM: 2.9, weightT: 3.8, dog: false } } });
+  t = await call("get_trip", { tripId: "profile-2029" });
+  assert.equal(t.vehicles[0].lengthM, 6.5);
+  const vehicles = [...t.vehicles.map(({ default: _d, prefsText: _p, ...v }: any) => v),
+    { id: "4x4", name: "4x4", lengthM: 5.5, heightM: 2.7, weightT: 3.2, dog: false, prefs: { unpaved: "nutzen" } }];
+  await call("update_trip", { tripId: "profile-2029", patch: { vehicles } });
+  await call("set_stage", { tripId: "profile-2029", day: 1, title: "A → B", waypoints: [[60, 10], [60.1, 10.2]], poiIds: [], optional: false });
+  await assert.rejects(call("update_stage", { tripId: "profile-2029", day: 1, patch: { vehicleId: "nix" } }), /Fahrzeug nix/);
+  await call("update_stage", { tripId: "profile-2029", day: 1, patch: { vehicleId: "4x4" } });
+  const sent: any[] = [];
+  const c2: Ctx = { ...ctx, fetch: async (_u: string, i?: any) => {
+    sent.push(JSON.parse(i.body));
+    return { ok: true, status: 200, text: async () => "", json: async () => ({ trip: { legs: [{ shape: "", summary: { length: 10, time: 600 } }], summary: { length: 10, time: 600 } } }) };
+  } };
+  const res = await tool("compute_route").run(c2, { tripId: "profile-2029", day: 1, providers: ["stadia"], save: false });
+  assert.equal(res.vehicle.id, "4x4");
+  assert.deepEqual(sent.map((s) => s.costing_options.truck.weight), [3.5, 3.2].sort((a, b) => b - a));
+  assert.equal(sent[0].costing_options.truck.use_tracks, 1);
+});

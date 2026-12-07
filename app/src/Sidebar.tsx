@@ -1,4 +1,4 @@
-import { planPoi, setNight, type Change, type Poi, type Stage, type Stay, type TripBundle } from "@trippa/shared/browser";
+import { defaultVehicle, planPoi, prefsText, setNight, setStageVehicle, stageVehicle, type Change, type Poi, type Stage, type Stay, type TripBundle } from "@trippa/shared/browser";
 import { Editor, type Draft } from "./Editor";
 import { Icon } from "./icons";
 import {
@@ -225,6 +225,7 @@ function StageCard(p: Props & { stage: Stage; cats: Map<string, Cat>; types: Map
         {st.km != null && <span>{st.km} km</span>}
         {st.driveTime && <span>{st.driveTime} Fahrt</span>}
       </div>
+      <VehicleLine {...p} stage={st} />
       {st.note && <p className="note">{st.note}</p>}
       {stops.length > 0 && (
         <>
@@ -302,7 +303,7 @@ function PoiCard({ bundle, poi, cats, onSelect, edit }: { bundle: TripBundle; po
 
 function StayCard({ bundle, stay: s, type, onSelect, edit }: { bundle: TripBundle; stay: Stay; type: Cat; onSelect: (s: Selection) => void; edit?: EditApi }) {
   const nights = bundle.stages.filter((st) => st.stayId === s.id).map((st) => st.day);
-  const v = bundle.trip.vehicle;
+  const v = defaultVehicle(bundle.trip);
   const links = [...s.links];
   if (s.source.url && !links.some((l) => l.url === s.source.url)) links.unshift({ label: s.source.kind === "park4night" ? "Park4Night" : "Quelle", url: s.source.url });
   return (
@@ -345,6 +346,27 @@ function StayCard({ bundle, stay: s, type, onSelect, edit }: { bundle: TripBundl
       {nights[0] && <button className="btn ghost" onClick={() => onSelect({ kind: "stage", day: nights[0]! })}>Zu Tag {nights[0]}</button>}
       <Changed item={s} />
     </article>
+  );
+}
+
+/** Fahrzeugprofil der Etappe; mit mehreren Profilen direkt umschaltbar. */
+function VehicleLine({ bundle, stage: st, edit }: Props & { stage: Stage }) {
+  const v = stageVehicle(bundle, st);
+  const def = defaultVehicle(bundle.trip);
+  const pref = prefsText(v.prefs);
+  if (bundle.trip.vehicles.length < 2 || !edit) {
+    return <p className="meta vehicle-line"><Icon name="caravan" size={12} /> {v.name}{pref ? ` · ${pref}` : ""}</p>;
+  }
+  return (
+    <div className="quick vehicle-line">
+      <span><Icon name="caravan" size={13} /> Fahrzeug:</span>
+      <select value={st.vehicleId ?? ""} disabled={edit.busy} aria-label="Fahrzeug dieser Etappe"
+        onChange={(e) => edit.onCommit(setStageVehicle(bundle, st.day, e.target.value || null, edit.by))}>
+        <option value="">Standard ({def.name})</option>
+        {bundle.trip.vehicles.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+      </select>
+      {pref && <span className="meta">{pref}</span>}
+    </div>
   );
 }
 

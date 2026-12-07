@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { PROVIDER_INFO, checkOsm, googleMapsLink, osmLink, sectionPoints, type OsmCheck, type PinchCause, type TripBundle } from "@trippa/shared/browser";
+import { PROVIDER_INFO, checkOsm, stageVehicle, googleMapsLink, osmLink, sectionPoints, type OsmCheck, type PinchCause, type TripBundle } from "@trippa/shared/browser";
 import type { PinchItem, RoutesState } from "./routes";
 
 const de = (n: number) => n.toLocaleString("de-DE");
@@ -38,7 +38,7 @@ export function PinchPanel({ bundle, routes: r, item, canSave }: Props) {
     if (cached) { setOsm(cached); return; }
     setOsm(undefined);
     const ctl = new AbortController();
-    checkOsm({ coords: d.coords, vehicle: bundle.trip.vehicle, heavyT: d.heavyT, signal: ctl.signal })
+    checkOsm({ coords: d.coords, vehicle: stageVehicle(bundle, bundle.stages.find((s) => s.day === item.day) ?? {}), heavyT: d.heavyT, signal: ctl.signal })
       .then((res) => { osmCache.set(d.id, res); setOsm(res); })
       .catch((e) => { if (!ctl.signal.aborted) setOsm(e instanceof Error ? e.message : String(e)); });
     return () => ctl.abort();

@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { collection, doc, onSnapshot, query, where } from "firebase/firestore";
-import { applyChanges, normalizeBundle, normalizeStage, type Change, type Poi, type Stage, type Stay, type Trip, type TripBundle } from "@trippa/shared/browser";
+import { applyChanges, normalizeBundle, normalizeStage, normalizeTrip, type Change, type Poi, type Stage, type Stay, type Trip, type TripBundle } from "@trippa/shared/browser";
 import { firebase, firebaseConfigured } from "./firebase";
 
 export const dataMode: "firestore" | "lokal" = firebaseConfigured ? "firestore" : "lokal";
 
 /** Reisen, auf die die angemeldete Person Zugriff hat (Firestore) bzw. alle lokalen Dateien. */
-export function useTrips(email: string | null): { trips: Trip[]; error?: string } {
+export function useTrips(email: string | null): { trips: Trip[]; error?: string; reload: () => void } {
   const [state, setState] = useState<{ trips: Trip[]; error?: string }>({ trips: [] });
+  const [n, setN] = useState(0);
+  const reload = useCallback(() => setN((x) => x + 1), []);
   useEffect(() => {
     if (dataMode === "lokal") {
-      fetch("/api/trips").then((r) => r.json()).then((t) => setState({ trips: t ?? [] }))
+      fetch("/api/trips").then((r) => r.json())
+        .then((t: Trip[] | null) => setState({ trips: (t ?? []).filter(Boolean).map((x) => normalizeTrip(x)).sort((a, b) => a.startDate.localeCompare(b.startDate)) }))
         .catch((e) => setState({ trips: [], error: String(e) }));
       return;
     }
@@ -18,10 +21,10 @@ export function useTrips(email: string | null): { trips: Trip[]; error?: string 
     if (!fb || !email) { setState({ trips: [] }); return; }
     const q = query(collection(fb.db, "trips"), where("members", "array-contains", email));
     return onSnapshot(q,
-      (s) => setState({ trips: s.docs.map((d) => d.data() as Trip).sort((a, b) => a.startDate.localeCompare(b.startDate)) }),
+      (s) => setState({ trips: s.docs.map((d) => normalizeTrip(d.data() as Trip)).sort((a, b) => a.startDate.localeCompare(b.startDate)) }),
       (e) => setState({ trips: [], error: e.message }));
-  }, [email]);
-  return state;
+  }, [email, n]);
+  return { ...state, reload };
 }
 
 /**
@@ -38,7 +41,7 @@ export function useTripBundle(tripId: string | null): { bundle: TripBundle | nul
     if (dataMode === "lokal") {
       let stop = false;
       const load = () => fetch(`/api/trips/${tripId}`).then((r) => r.json())
-        .then((b) => { if (!stop) setBundle(normalizeBundle(b)); }).catch((e) => setError(String(e)));
+        .then((b) => { if (!stop && b) setBundle(normalizeBundle(b)); }).catch((e) => setError(String(e)));
       load();
       const t = setInterval(load, 5000);
       return () => { stop = true; clearInterval(t); };
@@ -53,7 +56,11 @@ export function useTripBundle(tripId: string | null): { bundle: TripBundle | nul
     const onErr = (e: Error) => setError(e.message);
     const ref = doc(fb.db, "trips", tripId);
     const unsubs = [
-      onSnapshot(ref, (d) => { parts.trip = d.data() as Trip; emit(); }, onErr),
+      onSnapshot(ref, (d) => {
+        // gelöschte Reise: Dokument fehlt
+        if (!d.exists()) { setBundle(null); return; }
+        parts.trip = normalizeTrip(d.data() as Trip); emit();
+      }, onErr),
       onSnapshot(collection(ref, "stages"), (s) => { parts.stages = s.docs.map((d) => normalizeStage(d.data() as Stage)); emit(); }, onErr),
       onSnapshot(collection(ref, "stays"), (s) => { parts.stays = s.docs.map((d) => d.data() as Stay); emit(); }, onErr),
       onSnapshot(collection(ref, "pois"), (s) => { parts.pois = s.docs.map((d) => d.data() as Poi); emit(); }, onErr),

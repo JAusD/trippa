@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  applyChanges, distanceKm, newPoi, newStage, newStay, patchItem, planPoi, remove, setNight,
+  applyChanges, defaultVehicle, distanceKm, newPoi, newStage, newStay, patchItem, planPoi, remove, setNight,
   type Change, type Poi, type Stage, type Stay, type TripBundle,
 } from "@trippa/shared/browser";
 import { Icon } from "./icons";
@@ -25,6 +25,8 @@ export interface StayValues {
 }
 export interface StageValues {
   title: string; date: string; km: string; driveTime: string; optional: boolean; note: string; stayId: string; poiIds: string[];
+  /** leer = Standardprofil der Reise */
+  vehicleId: string;
 }
 
 const s = (v: unknown) => (v == null ? "" : String(v));
@@ -62,7 +64,7 @@ export function stageDraft(st: Stage): Draft {
     kind: "stages", id: st.id,
     values: {
       title: st.title, date: s(st.date), km: s(st.km), driveTime: s(st.driveTime), optional: st.optional,
-      note: s(st.note), stayId: s(st.stayId), poiIds: st.poiIds,
+      note: s(st.note), stayId: s(st.stayId), poiIds: st.poiIds, vehicleId: s(st.vehicleId),
     },
   };
 }
@@ -127,6 +129,7 @@ export function draftToChanges(b: TripBundle, d: Draft, by: string): Change[] {
   const st = b.stages.find((x) => x.id === d.id)!;
   const first = patchItem(b, "stages", d.id, {
     title: v.title.trim(), date: txt(v.date), km: num(v.km), driveTime: txt(v.driveTime), optional: v.optional, note: txt(v.note),
+    vehicleId: v.vehicleId && b.trip.vehicles.some((x) => x.id === v.vehicleId) ? v.vehicleId : null,
   }, by);
   let b2 = applyChanges(b, [first]);
   const out: Change[] = [first];
@@ -191,15 +194,15 @@ export function Editor(p: Props) {
   );
 }
 
-function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+export function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
   return <label className="field"><span className="field-label">{label}</span>{children}{hint && <span className="field-hint">{hint}</span>}</label>;
 }
 
-function Text({ value, onChange, ...rest }: { value: string; onChange: (v: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "onChange" | "value">) {
+export function Text({ value, onChange, ...rest }: { value: string; onChange: (v: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "onChange" | "value">) {
   return <input type="text" value={value} onChange={(e) => onChange(e.target.value)} {...rest} />;
 }
 
-function Choice<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
+export function Choice<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
     <div className="seg">
       {options.map(([k, l]) => <button type="button" key={k} className={k === value ? "on" : ""} onClick={() => onChange(k)}>{l}</button>)}
@@ -339,7 +342,7 @@ function StayFields({ bundle: b, d, onChange, onPick, picking }: Props & { d: Ex
         <Field label="Preis"><Text value={v.price} onChange={(price) => set({ price })} /></Field>
       </div>
       <datalist id="regionen">{regions(b).map((r) => <option key={r} value={r} />)}</datalist>
-      <Field label="Größenhinweis" hint={`Passt der Platz für ${b.trip.vehicle.lengthM.toLocaleString("de-DE")} m / ${b.trip.vehicle.heightM.toLocaleString("de-DE")} m? Leer = keine Bedenken.`}>
+      <Field label="Größenhinweis" hint={`Passt der Platz für ${defaultVehicle(b.trip).lengthM.toLocaleString("de-DE")} m / ${defaultVehicle(b.trip).heightM.toLocaleString("de-DE")} m? Leer = keine Bedenken.`}>
         <Text value={v.sizeWarning} onChange={(sizeWarning) => set({ sizeWarning })} placeholder="ausführlich" />
         <Text value={v.sizeWarningShort} onChange={(sizeWarningShort) => set({ sizeWarningShort })} placeholder="kurz für die Liste" />
       </Field>
@@ -383,6 +386,12 @@ function StageFields({ bundle: b, d, onChange }: Props & { d: Extract<Draft, { k
         <Field label="Fahrzeit"><Text value={v.driveTime} onChange={(driveTime) => set({ driveTime })} placeholder="2:30" /></Field>
       </div>
       <label className="check"><input type="checkbox" checked={v.optional} onChange={(e) => set({ optional: e.target.checked })} /> optionale Etappe (gestrichelt)</label>
+      <Field label="Fahrzeug" hint="Maße und Routing-Wünsche für diese Etappe; Profile unter „Reisen & Fahrzeuge“ in der Titelleiste">
+        <select value={v.vehicleId} onChange={(e) => set({ vehicleId: e.target.value })}>
+          <option value="">Standard der Reise ({defaultVehicle(b.trip).name})</option>
+          {b.trip.vehicles.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      </Field>
       <Field label="Übernachtung" hint={ref ? "sortiert nach Entfernung zum Etappenende" : undefined}>
         <select value={v.stayId} onChange={(e) => set({ stayId: e.target.value })}>
           <option value="">noch offen</option>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   CACHE_DAYS, PROVIDER_INFO, applyChanges, computeRoute, dropPinchCheck, matchPinchCheck, pinchId, requestPinchCheck, sectionPoints, divergentSections, decodePolyline, encodePolyline, fromStageRoute, isStale,
-  routePoints, routeVariants, storeRoute, variantKey,
+  routePoints, stageVariants, stageVehicle, storeRoute, tripVariants, variantKey,
   type Change, type OsmFinding, type PinchCheck, type RouteKeys, type RouteResult, type RouteVariant, type Stage, type TripBundle,
 } from "@trippa/shared/browser";
 
@@ -24,15 +24,22 @@ const de = (n: number) => n.toLocaleString("de-DE");
 
 export interface VariantStyle { key: string; label: string; color: string; dashed: boolean; offset: number }
 
+/**
+ * Varianten der Reise (über alle genutzten Fahrzeugprofile). Mit einem Profil wie bisher:
+ * je Anbieter Gesamtgewicht und Leichtgewicht. Gestrichelt: Leichtgewicht.
+ */
 export function variantStyles(b: TripBundle): (VariantStyle & RouteVariant)[] {
-  const vs = routeVariants(b.trip.vehicle);
-  const heavy = Math.max(...vs.map((v) => v.weightT));
+  const vs = tripVariants(b);
   return vs.map((v, i) => ({
-    ...v, key: variantKey(v), label: v.weightT ? `${PROVIDER_INFO[v.provider].label} ${de(v.weightT)} t` : PROVIDER_INFO[v.provider].label,
-    color: COLOR[v.provider], dashed: v.weightT > 0 && v.weightT < heavy,
+    provider: v.provider, weightT: v.weightT,
+    key: variantKey(v), label: v.weightT ? `${PROVIDER_INFO[v.provider].label} ${de(v.weightT)} t` : PROVIDER_INFO[v.provider].label,
+    color: COLOR[v.provider], dashed: v.light,
     offset: (i - (vs.length - 1) / 2) * 3, // Linien nebeneinander statt übereinander
   }));
 }
+
+/** Schlüssel der Varianten, die zum Fahrzeugprofil einer Etappe gehören. */
+const stageKeys = (b: TripBundle, st: Stage) => new Set(stageVariants(b, st).map(variantKey));
 
 export interface RouteLine { day: number; key: string; color: string; dashed: boolean; offset: number; stale: boolean; coords: [number, number][] }
 /** Abschnitt einer leichten Route, den die schwere Variante desselben Anbieters meidet. */
@@ -77,7 +84,17 @@ export function useRoutes(bundle: TripBundle | null, onCommit: ((c: Change[]) =>
   const [sketch, setSketchRaw] = useState(() => localStorage.getItem("trippa.routeSketch") === "an");
   const [showDiffs, setShowDiffsRaw] = useState(() => localStorage.getItem("trippa.routeDiffs") !== "aus");
   const setShowDiffs = (v: boolean) => { setShowDiffsRaw(v); localStorage.setItem("trippa.routeDiffs", v ? "an" : "aus"); };
-  const setShown = (s: Set<string>) => { setShownRaw(s); localStorage.setItem("trippa.routeVariants", JSON.stringify([...s])); };
+  // Varianten, die es beim letzten Ändern der Auswahl schon gab; neue (z. B. durch ein weiteres Fahrzeugprofil) sind sichtbar
+  const [known, setKnown] = useState<Set<string> | null>(() => {
+    try { const s = localStorage.getItem("trippa.routeVariantsKnown"); if (s) return new Set(JSON.parse(s)); } catch { /* */ }
+    return null;
+  });
+  const setShown = (s: Set<string>) => {
+    const k = new Set([...(known ?? []), ...styles.map((x) => x.key)]);
+    setShownRaw(s); setKnown(k);
+    localStorage.setItem("trippa.routeVariants", JSON.stringify([...s]));
+    localStorage.setItem("trippa.routeVariantsKnown", JSON.stringify([...k]));
+  };
   const setSketch = (v: boolean) => { setSketchRaw(v); localStorage.setItem("trippa.routeSketch", v ? "an" : "aus"); };
 
   // Ergebnisse dieser Sitzung (beide Anbieter) und HERE aus dem Browser-Zwischenspeicher
@@ -95,12 +112,20 @@ export function useRoutes(bundle: TripBundle | null, onCommit: ((c: Change[]) =>
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
 
-  const styles = useMemo(() => (bundle ? variantStyles(bundle) : []), [bundle?.trip.vehicle]);
-  const shown = useMemo(() => shownRaw ?? new Set(styles.map((s) => s.key)), [shownRaw, styles]);
+  // neu berechnen, wenn sich Profile oder die Profilwahl der Etappen ändern
+  const styleSig = bundle ? JSON.stringify([bundle.trip.vehicles, bundle.trip.defaultVehicleId, bundle.stages.map((s) => s.vehicleId ?? "")]) : "";
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const styles = useMemo(() => (bundle ? variantStyles(bundle) : []), [styleSig]);
+  const shown = useMemo(
+    () => new Set(styles.map((s) => s.key).filter((k) => !shownRaw || shownRaw.has(k) || (known !== null && !known.has(k)))),
+    [shownRaw, known, styles]);
 
   function rows(st: Stage): RouteRow[] {
     if (!bundle) return [];
-    return styles.map((style) => {
+    const keys = stageKeys(bundle, st);
+    const heavyT = stageVehicle(bundle, st).weightT;
+    // gestrichelt je Etappe: leichter als das Gesamtgewicht ihres Profils
+    return styles.filter((s) => keys.has(s.key)).map((s) => ({ ...s, dashed: s.weightT > 0 && s.weightT < heavyT })).map((style) => {
       const r = mem.get(memKey(bundle.trip.id, st.id, style.key));
       const stored = st.routes.find((x) => variantKey(x) === style.key);
       const fromMem = r && !isStale(bundle, st, r) ? r : undefined;
@@ -182,12 +207,14 @@ export function useRoutes(bundle: TripBundle | null, onCommit: ((c: Change[]) =>
   const totals = useMemo(() => {
     if (!bundle) return [];
     return styles.map((style) => {
-      let km = 0, minutes = 0, n = 0;
+      let km = 0, minutes = 0, n = 0, of = 0;
       for (const st of bundle.stages) {
+        if (!stageKeys(bundle, st).has(style.key)) continue;
+        of++;
         const row = rows(st).find((x) => x.style.key === style.key);
         if (row?.result && !row.stale) { km += row.result.km; minutes += row.result.minutes; n++; }
       }
-      return { style, km, minutes, n, of: bundle.stages.length };
+      return { style, km, minutes, n, of };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bundle, mem, styles]);
@@ -201,19 +228,22 @@ export function useRoutes(bundle: TripBundle | null, onCommit: ((c: Change[]) =>
 
   async function compute(stages: Stage[]) {
     if (!bundle || progress) return;
-    const variants = styles.filter((s) => shown.has(s.key) && providerReady(s.provider));
-    if (!variants.length) { setErrors(["Keine Variante ausgewählt, die berechnet werden kann."]); return; }
-    const total = stages.length * variants.length;
+    const all = styles.filter((s) => shown.has(s.key) && providerReady(s.provider));
+    if (!all.length) { setErrors(["Keine Variante ausgewählt, die berechnet werden kann."]); return; }
+    const forStage = (st: Stage) => { const keys = stageKeys(bundle, st); return all.filter((s) => keys.has(s.key)); };
+    const total = stages.reduce((n, st) => n + forStage(st).length, 0);
+    if (!total) { setErrors(["Keine der ausgewählten Varianten passt zum Fahrzeug dieser Etappe."]); return; }
     let done = 0, b = bundle;
     const errs: string[] = [];
     setErrors([]);
     setProgress({ done, total });
     for (const st0 of stages) {
       const points = routePoints(b, st0);
+      const vehicle = stageVehicle(b, st0);
       let changed = false;
-      for (const v of variants) {
+      for (const v of forStage(st0)) {
         try {
-          const r = await computeRoute({ provider: v.provider, points, vehicle: b.trip.vehicle, weightT: v.weightT, keys: ROUTE_KEYS });
+          const r = await computeRoute({ provider: v.provider, points, vehicle, weightT: v.weightT, keys: ROUTE_KEYS });
           const k = memKey(b.trip.id, st0.id, v.key);
           setMem((m) => new Map(m).set(k, r));
           if (!PROVIDER_INFO[v.provider].storable) saveCache(k, r);

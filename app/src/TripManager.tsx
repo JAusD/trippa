@@ -1,0 +1,293 @@
+import { useState } from "react";
+import {
+  DEFAULT_ROUTE_PREFS, defaultVehicle, deleteVehicle, newTrip, patchTrip, prefsText, putVehicle, stageVehicle, vehicleTemplate,
+  type Change, type RoutePrefs, type Trip, type TripBundle, type VehicleProfile,
+} from "@trippa/shared/browser";
+import { Choice, Field, Text } from "./Editor";
+import { Icon } from "./icons";
+import { fmtDate } from "./model";
+
+const de = (n: number) => n.toLocaleString("de-DE");
+
+export type ManagerTab = "trips" | "vehicles";
+
+interface Props {
+  tab: ManagerTab;
+  onTab: (t: ManagerTab) => void;
+  trips: Trip[];
+  bundle: TripBundle | null;
+  by: string;
+  /** Fehlt, wenn nicht bearbeitet werden darf. */
+  canEdit: boolean;
+  busy: boolean;
+  onClose: () => void;
+  onOpenTrip: (id: string) => void;
+  /** Neue Reise speichern und öffnen. */
+  onCreate: (t: Trip) => Promise<boolean>;
+  /** Aktuelle Reise mit allem löschen. */
+  onDelete: (id: string) => Promise<boolean>;
+  onCommit: (c: Change[]) => Promise<boolean>;
+}
+
+/** Dialog „Reisen & Fahrzeuge“: Reisen anlegen, wechseln, ändern, löschen; Fahrzeugprofile der offenen Reise pflegen. */
+export function TripManager(p: Props) {
+  return (
+    <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) p.onClose(); }}>
+      <div className="modal" role="dialog" aria-label="Reisen und Fahrzeuge">
+        <div className="modal-head">
+          <nav className="tabs">
+            <button className={`tab${p.tab === "trips" ? " on" : ""}`} onClick={() => p.onTab("trips")}>Reisen <span className="count">{p.trips.length}</span></button>
+            <button className={`tab${p.tab === "vehicles" ? " on" : ""}`} onClick={() => p.onTab("vehicles")} disabled={!p.bundle}>
+              Fahrzeuge <span className="count">{p.bundle?.trip.vehicles.length ?? 0}</span>
+            </button>
+          </nav>
+          <button className="icon-btn close" onClick={p.onClose} aria-label="Schließen" title="Schließen (Esc)">×</button>
+        </div>
+        <div className="modal-body">
+          {p.tab === "trips" || !p.bundle ? <TripsPane {...p} /> : <VehiclesPane {...p} bundle={p.bundle} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Reisen ---------- */
+
+function TripsPane(p: Props) {
+  const cur = p.bundle?.trip;
+  const [creating, setCreating] = useState(p.trips.length === 0);
+  return (
+    <>
+      <ul className="list trip-list">
+        {p.trips.map((t) => (
+          <li key={t.id} className={t.id === cur?.id ? "current" : ""} onClick={() => { if (t.id !== cur?.id) p.onOpenTrip(t.id); }}>
+            <div className="grow">
+              <div className="title">{t.name}{t.id === cur?.id && <span className="tag">offen</span>}</div>
+              <div className="meta">{fmtDate(t.startDate)} – {fmtDate(t.endDate)} {t.startDate.slice(0, 4)} · {t.vehicles.map((v) => v.name).join(", ")}</div>
+            </div>
+            {t.id !== cur?.id && <button className="btn ghost small">Öffnen</button>}
+          </li>
+        ))}
+      </ul>
+      {p.canEdit && (creating
+        ? <NewTripForm {...p} onDone={() => setCreating(false)} />
+        : <button className="btn add-btn" onClick={() => setCreating(true)}>+ Neue Reise</button>)}
+      {p.canEdit && p.bundle && <EditTripForm key={p.bundle.trip.id + p.bundle.trip.updatedAt} {...p} bundle={p.bundle} />}
+    </>
+  );
+}
+
+function NewTripForm(p: Props & { onDone: () => void }) {
+  const [name, setName] = useState("");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [copy, setCopy] = useState(true);
+  const [err, setErr] = useState<string>();
+  const tpl = p.bundle?.trip;
+  async function create() {
+    let t: Trip;
+    try { t = newTrip({ name, startDate: start, endDate: end }, p.trips, p.by, copy ? tpl : undefined); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return; }
+    setErr(undefined);
+    if (await p.onCreate(t)) p.onDone();
+  }
+  return (
+    <form className="card editor" onSubmit={(e) => { e.preventDefault(); create(); }}>
+      <div className="card-kicker">Neue Reise</div>
+      <Field label="Name"><Text value={name} onChange={setName} placeholder="z. B. Norwegen 2028" autoFocus /></Field>
+      <div className="row">
+        <Field label="Beginn"><input type="date" value={start} onChange={(e) => { setStart(e.target.value); if (!end || end < e.target.value) setEnd(e.target.value); }} /></Field>
+        <Field label="Ende"><input type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} /></Field>
+      </div>
+      {tpl && (
+        <label className="check"><input type="checkbox" checked={copy} onChange={(e) => setCopy(e.target.checked)} />
+          Fahrzeuge, Kategorien und Mitglieder von „{tpl.name}“ übernehmen</label>
+      )}
+      {err && <div className="form-error">{err}</div>}
+      <div className="form-actions">
+        <button type="submit" className="btn" disabled={p.busy}>{p.busy ? "Legt an …" : "Anlegen und öffnen"}</button>
+        <button type="button" className="btn ghost" onClick={p.onDone} disabled={p.busy}>Abbrechen</button>
+      </div>
+    </form>
+  );
+}
+
+function EditTripForm(p: Props & { bundle: TripBundle }) {
+  const t = p.bundle.trip;
+  const [name, setName] = useState(t.name);
+  const [start, setStart] = useState(t.startDate);
+  const [end, setEnd] = useState(t.endDate);
+  const [note, setNote] = useState(t.note ?? "");
+  const [err, setErr] = useState<string>();
+  const [confirm, setConfirm] = useState(false);
+  const dirty = name !== t.name || start !== t.startDate || end !== t.endDate || note !== (t.note ?? "");
+  async function save() {
+    let c: Change;
+    try {
+      if (!name.trim()) throw new Error("Bitte einen Namen eingeben.");
+      c = patchTrip(p.bundle, { name: name.trim(), startDate: start, endDate: end, note: note.trim() || undefined }, p.by);
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return; }
+    setErr(undefined);
+    await p.onCommit([c]);
+  }
+  const b = p.bundle;
+  return (
+    <form className="card editor" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <div className="card-kicker">Offene Reise bearbeiten</div>
+      <Field label="Name"><Text value={name} onChange={setName} /></Field>
+      <div className="row">
+        <Field label="Beginn"><input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
+        <Field label="Ende"><input type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} /></Field>
+      </div>
+      <Field label="Notiz"><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+      <p className="field-hint">Ein neuer Beginn verschiebt die Daten der Etappen nicht.</p>
+      {err && <div className="form-error">{err}</div>}
+      <div className="form-actions">
+        <button type="submit" className="btn" disabled={p.busy || !dirty}>Speichern</button>
+        <span className="spacer" />
+        {confirm
+          ? <>
+            <button type="button" className="btn ghost" onClick={() => setConfirm(false)}>Nein</button>
+            <button type="button" className="btn danger" disabled={p.busy} onClick={() => p.onDelete(t.id)}
+              title={`${b.stages.length} Etappen, ${b.stays.length} Plätze und ${b.pois.length} Sehenswürdigkeiten werden mitgelöscht`}>
+              Ja, „{t.name}“ löschen
+            </button>
+          </>
+          : <button type="button" className="btn ghost danger-text" onClick={() => setConfirm(true)}>Reise löschen …</button>}
+      </div>
+      {confirm && <p className="field-hint bad">Löscht die Reise mit {b.stages.length} Etappen, {b.stays.length} Plätzen und {b.pois.length} Sehenswürdigkeiten. Das lässt sich nicht rückgängig machen (Sicherung: <code>npm run backup</code>).</p>}
+    </form>
+  );
+}
+
+/* ---------- Fahrzeuge ---------- */
+
+type VehicleValues = {
+  id?: string; name: string; lengthM: string; lengthWithRackM: string; heightM: string; widthM: string;
+  weightT: string; lightWeightT: string; dog: boolean; prefs: RoutePrefs; makeDefault: boolean;
+};
+
+const str = (n?: number) => (n == null ? "" : String(n).replace(".", ","));
+function toValues(v: Omit<VehicleProfile, "id"> & { id?: string }, isDefault: boolean): VehicleValues {
+  return {
+    id: v.id, name: v.name, lengthM: str(v.lengthM), lengthWithRackM: str(v.lengthWithRackM), heightM: str(v.heightM), widthM: str(v.widthM),
+    weightT: str(v.weightT), lightWeightT: str(v.lightWeightT), dog: v.dog, prefs: { ...DEFAULT_ROUTE_PREFS, ...v.prefs }, makeDefault: isDefault,
+  };
+}
+
+/** Vorlagen für neue Profile, nach den Beispielen „WoMo groß, bevorzuge Highway“ und „4x4 klein, auch Offroad“. */
+const PRESETS: { label: string; v: Partial<VehicleValues> }[] = [
+  { label: "WoMo groß · Autobahn bevorzugen", v: { name: "WoMo groß", lengthM: "7,5", lengthWithRackM: "8", heightM: "3", widthM: "2,35", weightT: "4,4", lightWeightT: "3,5", prefs: { highways: "bevorzugen", unpaved: "meiden", avoidTolls: false, avoidFerries: false } } },
+  { label: "4x4 klein · auch Offroad", v: { name: "4x4 klein", lengthM: "5,9", lengthWithRackM: "", heightM: "2,8", widthM: "2,1", weightT: "3,5", lightWeightT: "", prefs: { highways: "normal", unpaved: "nutzen", avoidTolls: false, avoidFerries: false } } },
+];
+
+function VehiclesPane(p: Props & { bundle: TripBundle }) {
+  const b = p.bundle;
+  const def = defaultVehicle(b.trip);
+  const [draft, setDraft] = useState<VehicleValues | null>(null);
+  const uses = (id: string) => b.stages.filter((s) => stageVehicle(b, s).id === id).length;
+  return (
+    <>
+      <p className="field-hint">Jede Etappe fährt mit einem Profil (Standard oder im Etappen-Formular gewählt). Maße und Wünsche gehen ins Routing; bei Änderungen werden betroffene Routen „veraltet“.</p>
+      <ul className="list vehicle-list">
+        {b.trip.vehicles.map((v) => (
+          <li key={v.id} className={draft?.id === v.id ? "current" : ""} onClick={() => p.canEdit && setDraft(toValues(v, v.id === def.id))}>
+            <span className="pin" style={{ background: "var(--sea)" }}><Icon name="caravan" size={13} color="#fff" /></span>
+            <div className="grow">
+              <div className="title">{v.name}{v.id === def.id && <span className="tag">Standard</span>}</div>
+              <div className="meta">
+                {de(v.lengthM)}{v.lengthWithRackM ? ` (${de(v.lengthWithRackM)})` : ""} m lang · {de(v.heightM)} m hoch{v.widthM ? ` · ${de(v.widthM)} m breit` : ""} · {de(v.weightT)} t{v.lightWeightT ? ` / ${de(v.lightWeightT)} t` : ""}{v.dog ? " · mit Hund" : ""}
+              </div>
+              {prefsText(v.prefs) && <div className="meta">{prefsText(v.prefs)}</div>}
+              <div className="meta">{uses(v.id)} von {b.stages.length} Etappen</div>
+            </div>
+            {p.canEdit && <button className="btn ghost small">Bearbeiten</button>}
+          </li>
+        ))}
+      </ul>
+      {p.canEdit && !draft && (
+        <div className="row wrap">
+          <button className="btn small" onClick={() => setDraft({ ...toValues(vehicleTemplate(b), false), id: undefined })}>+ Neues Fahrzeug</button>
+          {PRESETS.map((x) => (
+            <button key={x.label} className="btn ghost small" onClick={() => setDraft({ ...toValues(vehicleTemplate(b), false), ...x.v, id: undefined, dog: def.dog })}>+ {x.label}</button>
+          ))}
+        </div>
+      )}
+      {draft && <VehicleForm {...p} v={draft} onChange={setDraft} onDone={() => setDraft(null)} canDelete={b.trip.vehicles.length > 1 && !!draft.id} />}
+    </>
+  );
+}
+
+const num = (label: string, v: string, required: boolean) => {
+  const t = v.trim().replace(",", ".");
+  if (!t) { if (required) throw new Error(`Bitte ${label} angeben.`); return undefined; }
+  const n = Number(t);
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`${label}: „${v}“ ist keine positive Zahl.`);
+  return n;
+};
+
+function VehicleForm(p: Props & { bundle: TripBundle; v: VehicleValues; onChange: (v: VehicleValues) => void; onDone: () => void; canDelete: boolean }) {
+  const { v } = p;
+  const set = (x: Partial<VehicleValues>) => p.onChange({ ...v, ...x });
+  const setPref = (x: Partial<RoutePrefs>) => set({ prefs: { ...v.prefs, ...x } });
+  const [err, setErr] = useState<string>();
+  const [confirm, setConfirm] = useState(false);
+  async function save() {
+    let c: Change;
+    try {
+      const prof = {
+        ...(v.id ? { id: v.id } : {}), name: v.name,
+        lengthM: num("die Länge", v.lengthM, true)!, heightM: num("die Höhe", v.heightM, true)!, weightT: num("das zulässige Gesamtgewicht", v.weightT, true)!,
+        lengthWithRackM: num("Länge mit Träger", v.lengthWithRackM, false), widthM: num("Breite", v.widthM, false), lightWeightT: num("Leichtgewicht", v.lightWeightT, false),
+        dog: v.dog, prefs: v.prefs,
+      };
+      c = putVehicle(p.bundle, JSON.parse(JSON.stringify(prof)), p.by, v.makeDefault);
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return; }
+    setErr(undefined);
+    if (await p.onCommit([c])) p.onDone();
+  }
+  async function del() {
+    if (!v.id) return;
+    try { if (await p.onCommit(deleteVehicle(p.bundle, v.id, p.by))) p.onDone(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+  }
+  const isDefault = !!v.id && v.id === defaultVehicle(p.bundle.trip).id;
+  return (
+    <form className="card editor" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <div className="card-kicker">{v.id ? "Fahrzeug bearbeiten" : "Neues Fahrzeug"}</div>
+      <Field label="Name"><Text value={v.name} onChange={(name) => set({ name })} placeholder="z. B. WoMo groß" autoFocus={!v.id} /></Field>
+      <div className="row">
+        <Field label="Länge (m)"><Text value={v.lengthM} onChange={(lengthM) => set({ lengthM })} inputMode="decimal" /></Field>
+        <Field label="mit Träger"><Text value={v.lengthWithRackM} onChange={(lengthWithRackM) => set({ lengthWithRackM })} inputMode="decimal" placeholder="–" /></Field>
+        <Field label="Höhe (m)"><Text value={v.heightM} onChange={(heightM) => set({ heightM })} inputMode="decimal" /></Field>
+        <Field label="Breite (m)"><Text value={v.widthM} onChange={(widthM) => set({ widthM })} inputMode="decimal" placeholder="2,6" /></Field>
+      </div>
+      <div className="row">
+        <Field label="zul. Gesamtgewicht (t)"><Text value={v.weightT} onChange={(weightT) => set({ weightT })} inputMode="decimal" /></Field>
+        <Field label="Leichtgewicht (t)" hint="zweite, gestrichelte Route"><Text value={v.lightWeightT} onChange={(lightWeightT) => set({ lightWeightT })} inputMode="decimal" placeholder="3,5" /></Field>
+      </div>
+      <Field label="Autobahn und Schnellstraßen">
+        <Choice value={v.prefs.highways} onChange={(highways) => setPref({ highways })}
+          options={[["bevorzugen", "bevorzugen"], ["normal", "normal"], ["meiden", "meiden"]]} />
+      </Field>
+      <Field label="Unbefestigte Wege" hint={v.prefs.unpaved === "nutzen" ? "Stadia nimmt auch Feld- und Waldwege; HERE und Google kennen das nicht." : undefined}>
+        <Choice value={v.prefs.unpaved} onChange={(unpaved) => setPref({ unpaved })}
+          options={[["meiden", "meiden"], ["normal", "normal"], ["nutzen", "auch Offroad"]]} />
+      </Field>
+      <div className="row wrap">
+        <label className="check"><input type="checkbox" checked={v.prefs.avoidTolls} onChange={(e) => setPref({ avoidTolls: e.target.checked })} /> Maut meiden</label>
+        <label className="check"><input type="checkbox" checked={v.prefs.avoidFerries} onChange={(e) => setPref({ avoidFerries: e.target.checked })} /> Fähren meiden</label>
+        <label className="check"><input type="checkbox" checked={v.dog} onChange={(e) => set({ dog: e.target.checked })} /> mit Hund</label>
+      </div>
+      <label className="check"><input type="checkbox" checked={v.makeDefault} disabled={isDefault} onChange={(e) => set({ makeDefault: e.target.checked })} /> Standard der Reise (für Etappen ohne eigene Wahl)</label>
+      {err && <div className="form-error">{err}</div>}
+      <div className="form-actions">
+        <button type="submit" className="btn" disabled={p.busy}>{p.busy ? "Speichert …" : "Speichern"}</button>
+        <button type="button" className="btn ghost" onClick={p.onDone} disabled={p.busy}>Abbrechen</button>
+        <span className="spacer" />
+        {p.canDelete && (confirm
+          ? <button type="button" className="btn danger" onClick={del} disabled={p.busy}>Wirklich löschen?</button>
+          : <button type="button" className="btn ghost danger-text" onClick={() => setConfirm(true)}>Löschen</button>)}
+      </div>
+      {confirm && <p className="field-hint">Etappen mit diesem Fahrzeug fahren danach mit dem Standard.</p>}
+    </form>
+  );
+}

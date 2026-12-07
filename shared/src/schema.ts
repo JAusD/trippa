@@ -32,6 +32,27 @@ export const Vehicle = z.object({
 });
 
 /**
+ * Wünsche an die Route, je Fahrzeugprofil. Standardwerte = keine Vorgabe (so rechnete Trippa bisher).
+ * Umsetzung je Anbieter in shared/src/routing.ts.
+ */
+export const RoutePrefs = z.object({
+  /** Autobahnen und Schnellstraßen: bevorzugen, normal oder meiden. */
+  highways: z.enum(["bevorzugen", "normal", "meiden"]).default("normal"),
+  /** Unbefestigte Wege und Pisten: meiden, normal oder auch nutzen (Offroad, z. B. 4x4). */
+  unpaved: z.enum(["meiden", "normal", "nutzen"]).default("normal"),
+  avoidTolls: z.boolean().default(false),
+  avoidFerries: z.boolean().default(false),
+});
+export const DEFAULT_ROUTE_PREFS = { highways: "normal", unpaved: "normal", avoidTolls: false, avoidFerries: false } as const;
+
+/** Fahrzeugprofil einer Reise: Maße wie `Vehicle`, dazu Name und Routing-Wünsche. Wird je Etappe gewählt. */
+export const VehicleProfile = Vehicle.extend({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "nur Kleinbuchstaben, Ziffern und Bindestriche"),
+  name: z.string().min(1),
+  prefs: RoutePrefs.default(DEFAULT_ROUTE_PREFS),
+});
+
+/**
  * Berechnete Route einer Etappe. Gespeichert werden nur Routen von Stadia Maps (OpenStreetMap-Daten).
  * HERE-Routen dürfen laut HERE-Bedingungen höchstens 30 Tage zwischengespeichert werden;
  * die App hält sie deshalb nur im Browser (siehe shared/src/routing.ts).
@@ -114,7 +135,16 @@ export const Trip = Meta.extend({
   name: z.string().min(1),
   startDate: isoDate,
   endDate: isoDate,
-  vehicle: Vehicle,
+  /**
+   * Altes Einzelfahrzeug. Neue Daten nutzen `vehicles`; die App schreibt hier weiter die Maße des
+   * Standardprofils, damit ältere App- und MCP-Versionen weiterlaufen. Alte Reisen ohne `vehicles`
+   * bekommen beim Lesen daraus das Profil „standard“ (normalizeTrip in store.ts).
+   */
+  vehicle: Vehicle.optional(),
+  /** Fahrzeugprofile der Reise (z. B. „WoMo groß, Autobahn bevorzugen“, „4x4 klein, auch Pisten“). */
+  vehicles: z.array(VehicleProfile).default([]),
+  /** Profil für Etappen ohne eigene Wahl; ohne Angabe das erste Profil. */
+  defaultVehicleId: z.string().optional(),
   members: z.array(z.string()).default([]),
   defaultMap: z.string().default("google"),
   poiCategories: z.array(Category),
@@ -133,6 +163,8 @@ export const Stage = Meta.extend({
   poiIds: z.array(z.string()).default([]),
   optional: z.boolean().default(false),
   note: z.string().optional(),
+  /** Fahrzeugprofil dieser Etappe (ID aus trip.vehicles); ohne Angabe gilt das Standardprofil der Reise. */
+  vehicleId: z.string().optional(),
   /** Berechnete Routen, je Anbieter und Gewicht höchstens eine. */
   routes: z.array(StageRoute).default([]),
   /** Rechercheaufträge zu Engstellen dieser Etappe. */
@@ -196,6 +228,8 @@ export type Priority = z.infer<typeof Priority>;
 export type DogPolicy = z.infer<typeof DogPolicy>;
 export type Link = z.infer<typeof Link>;
 export type Vehicle = z.infer<typeof Vehicle>;
+export type RoutePrefs = z.infer<typeof RoutePrefs>;
+export type VehicleProfile = z.infer<typeof VehicleProfile>;
 export type Trip = z.infer<typeof Trip>;
 export type Stage = z.infer<typeof Stage>;
 export type StageRoute = z.infer<typeof StageRoute>;
