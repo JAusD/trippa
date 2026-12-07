@@ -91,6 +91,7 @@ Zusammen mit dem [park4night-MCP](https://github.com/JAusD/park4night-mcp) kann 
 | `set_stage`, `update_stage`, `plan_on_stage` | Etappen pflegen, POIs und Nachtplatz zuordnen |
 | `delete_item` | Eintrag löschen, Verweise werden mit entfernt |
 | `create_trip`, `update_trip` | Reise anlegen (auch mit Vorlage `copyFrom`), Fahrzeugprofile, Abschnitte, Mitglieder, Kategorien ändern |
+| `add_section` | Abschnitt anlegen: ab einem Tag, als Anreise vor Tag 1 oder als Rückreise nach dem Ende (mit neuen Tagen) |
 | `export_kml` | KML für Google My Maps |
 
 ## Reisen, Abschnitte und Fahrzeugprofile
@@ -99,7 +100,11 @@ In der App öffnet **Reisen & Fahrzeuge** (Titelleiste) einen Dialog: Reisen anl
 
 ### Abschnitte
 
-Lange Reisen lassen sich in Abschnitte unterteilen, meist je Land (`trip.sections`). Ein Abschnitt beginnt an seinem ersten Tag (`startDay`) und reicht bis zum Tag vor dem nächsten; Etappen vor dem ersten Abschnitt gehören zu keinem. Je Abschnitt lassen sich Länder (`countries`), die Karte (`map`), die Routing-Anbieter (`routeProviders`) und bevorzugte Quellen für Plätze (`staySources`) einstellen; ohne Angabe gilt die Einstellung der Reise.
+Lange Reisen lassen sich lückenlos in Abschnitte unterteilen, z. B. Anreise, Länder und Rückreise (`trip.sections`). Ein Abschnitt beginnt an seinem ersten Tag (`startDay`) und reicht bis zum Tag vor dem nächsten; der erste beginnt immer an Tag 1. Legt man den ersten Abschnitt an, werden die übrigen Tage automatisch ein eigener Abschnitt (Name vorbelegt mit dem Reisenamen ohne Jahr).
+
+Ein neuer Abschnitt kann an einem bestehenden Tag beginnen oder neue, leere Tage mitbringen: **Anreise davor** fügt Tage vor Tag 1 ein (alle Tage rücken nach hinten, ihre Kalenderdaten, IDs und Routen bleiben, der Reisebeginn rückt vor), **Rückreise danach** hängt Tage an und verlängert bei Bedarf das Reiseende. Vorgeschlagen wird die Lücke zwischen Reisebeginn bzw. -ende und den Etappen. Das Formular zeigt vor dem Speichern, was sich ändert (z. B. „Tag 3 wechselt von Anreise zu Schottland“), und lehnt Grenzen ab, die einen Abschnitt leer ließen. Für KI-Agenten: `add_section`.
+
+Je Abschnitt lassen sich Länder (`countries`), die Karte (`map`), die Routing-Anbieter (`routeProviders`) und bevorzugte Quellen für Plätze (`staySources`) einstellen; ohne Angabe gilt die Einstellung der Reise.
 
 In der Titelleiste wird zwischen **Gesamte Reise** und einem Abschnitt umgeschaltet (auch über die Überschriften in der Etappenliste). Im Abschnitt zeigen Karte, Listen, Filter und Routen nur ihn: seine Etappen, die dort eingeplanten Ziele und Plätze und zusätzlich noch nicht Eingeplantes in seinem Gebiet. Die erste Etappe startet weiter am Nachtplatz des Vortags, deshalb ändert sich keine Route. Die Wahl bleibt je Reise gespeichert.
 

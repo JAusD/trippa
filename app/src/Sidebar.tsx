@@ -76,7 +76,7 @@ export function Sidebar(p: Props) {
         ) : (
           <div className="sub">
             {fmtDate(bundle.trip.startDate)} – {fmtDate(bundle.trip.endDate)} · {bundle.stages.length} Etappen
-            {sectionsOf(bundle.trip).length > 0 ? ` · ${sectionsOf(bundle.trip).length} Abschnitte` : ""}
+            {sectionsOf(bundle.trip).length > 0 ? ` · ${sectionsOf(bundle.trip).length} Abschnitt${sectionsOf(bundle.trip).length === 1 ? "" : "e"}` : ""}
           </div>
         )}
       </div>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   DEFAULT_ROUTE_PREFS, ROUTE_PROVIDERS, PROVIDER_INFO, SourceKind, defaultVehicle, deleteSection, deleteVehicle, newTrip, patchTrip,
   prefsText, putSection, putVehicle, sectionDayText, sectionStages, sectionsOf, stageVehicle, vehicleTemplate,
+  addSection, applyChanges, restSectionName, sectionDays, sectionMoves, sectionMovesText, suggestedDays,
   type Change, type RoutePrefs, type RouteProviderId, type Trip, type TripBundle, type TripSection, type VehicleProfile,
 } from "@trippa/shared/browser";
 import { MAP_LABELS } from "./providers";
@@ -168,36 +169,54 @@ function EditTripForm(p: Props & { bundle: TripBundle }) {
 
 /* ---------- Abschnitte ---------- */
 
+type Where = "before" | "day" | "after";
 type SectionValues = {
-  id?: string; name: string; startDay: string; countries: string; map: string;
+  id?: string; name: string; where: Where; startDay: string; days: string; restName: string; countries: string; map: string;
   routeProviders: RouteProviderId[]; staySources: TripSection["staySources"];
 };
 
-const toSectionValues = (s?: TripSection, startDay = 1): SectionValues => ({
-  id: s?.id, name: s?.name ?? "", startDay: String(s?.startDay ?? startDay), countries: (s?.countries ?? []).join(", "),
-  map: s?.map ?? "", routeProviders: [...(s?.routeProviders ?? [])], staySources: [...(s?.staySources ?? [])],
+const toSectionValues = (b: TripBundle, s?: TripSection, where: Where = "day", startDay = 1): SectionValues => ({
+  id: s?.id, name: s?.name ?? "", where, startDay: String(s ? (sectionDays(b.trip, s.id)?.from ?? s.startDay) : startDay),
+  days: String(where === "day" ? 1 : suggestedDays(b, where)), restName: restSectionName(b.trip),
+  countries: (s?.countries ?? []).join(", "), map: s?.map ?? "", routeProviders: [...(s?.routeProviders ?? [])], staySources: [...(s?.staySources ?? [])],
 });
 
-/** Abschnitte der offenen Reise: anlegen, bearbeiten, löschen. Jeder Abschnitt reicht bis zum nächsten. */
+const dayRange = (a: number, z: number) => (a === z ? `Tag ${a}` : `Tag ${a}–${z}`);
+const newDays = (a: number, z: number) => `${dayRange(a, z)} ${a === z ? "kommt" : "kommen"} neu dazu`;
+const dateRange = (a?: string, z?: string) => (a === z ? fmtDate(a) : `${fmtDate(a)} – ${fmtDate(z)}`);
+
+/** Abschnitte der offenen Reise: anlegen (auch als An- oder Rückreise mit neuen Tagen), bearbeiten, löschen. */
 function SectionsPane(p: Props & { bundle: TripBundle }) {
   const b = p.bundle;
   const all = sectionsOf(b.trip);
   const [draft, setDraft] = useState<SectionValues | null>(null);
-  const nextDay = Math.min(Math.max(...all.map((s) => s.startDay), 0) + 1, Math.max(b.stages.length, 1));
+  const days = b.stages.map((s) => s.day);
+  const nextDay = Math.min(Math.max(...all.map((s) => s.startDay), 0) + 1, Math.max(...days, 1));
+  // Reisezeitraum passt nicht zu den Daten der Etappen?
+  const dates = b.stages.map((s) => s.date).filter((d): d is string => !!d).sort();
+  const outside = dates.length > 0 && (dates[0]! < b.trip.startDate || dates.at(-1)! > b.trip.endDate);
   return (
     <>
       <p className="field-hint">
-        Ein Abschnitt (z. B. ein Land) beginnt an seinem ersten Tag und reicht bis zum Tag vor dem nächsten Abschnitt.
-        In der Titelleiste wird zwischen gesamter Reise und einem Abschnitt umgeschaltet; Karte, Listen und Routen zeigen dann nur ihn.
-        Karte, Routing-Anbieter und Platzquellen gelten nur für diesen Abschnitt; ohne Angabe gilt die Einstellung der Reise.
+        Abschnitte unterteilen die Reise lückenlos, z. B. Anreise, Länder und Rückreise. Jeder beginnt an seinem ersten Tag und reicht bis zum
+        nächsten; der erste beginnt an Tag 1. In der Titelleiste wird zwischen gesamter Reise und einem Abschnitt umgeschaltet.
+        Karte, Routing-Anbieter und Platzquellen gelten nur für den Abschnitt; ohne Angabe gilt die Einstellung der Reise.
       </p>
+      {outside && (
+        <div className="field-hint bad">
+          Die Etappen reichen von {fmtDate(dates[0])} bis {fmtDate(dates.at(-1))}, die Reise ist von {fmtDate(b.trip.startDate)} bis {fmtDate(b.trip.endDate)} eingetragen.{" "}
+          {p.canEdit && <button className="link-btn" disabled={p.busy} onClick={() => p.onCommit([patchTrip(b, {
+            startDate: dates[0]! < b.trip.startDate ? dates[0]! : b.trip.startDate, endDate: dates.at(-1)! > b.trip.endDate ? dates.at(-1)! : b.trip.endDate,
+          }, p.by)])}>Reisezeitraum anpassen</button>}
+        </div>
+      )}
       <ul className="list section-list">
         {all.map((s) => (
-          <li key={s.id} className={draft?.id === s.id ? "current" : ""} onClick={() => p.canEdit && setDraft(toSectionValues(s))}>
+          <li key={s.id} className={draft?.id === s.id ? "current" : ""} onClick={() => p.canEdit && setDraft(toSectionValues(b, s))}>
             <span className="pin" style={{ background: "var(--moss)" }}><Icon name="flag" size={13} color="#fff" /></span>
             <div className="grow">
               <div className="title">{s.name}{s.countries.length > 0 && <span className="tag">{s.countries.join(" · ")}</span>}</div>
-              <div className="meta">{sectionDayText(b, s.id)} · {sectionStages(b, s.id).length} Etappen</div>
+              <div className="meta">{sectionDayText(b, s.id)} · {sectionStages(b, s.id).length} Etappe{sectionStages(b, s.id).length === 1 ? "" : "n"}</div>
               <div className="meta">
                 Karte: {s.map ? MAP_LABELS.find(([id]) => id === s.map)?.[1] ?? s.map : "wie Reise"}
                 {" · "}Routing: {s.routeProviders?.length ? s.routeProviders.map((x) => PROVIDER_INFO[x].label).join(", ") : "alle"}
@@ -209,7 +228,11 @@ function SectionsPane(p: Props & { bundle: TripBundle }) {
         ))}
       </ul>
       {p.canEdit && !draft && (
-        <button className="btn add-btn" onClick={() => setDraft(toSectionValues(undefined, nextDay))}>+ Neuer Abschnitt</button>
+        <div className="row wrap">
+          <button className="btn small" onClick={() => setDraft({ ...toSectionValues(b, undefined, "before"), name: "Anreise" })}>+ Anreise davor</button>
+          <button className="btn small" onClick={() => setDraft(toSectionValues(b, undefined, "day", all.length ? nextDay : Math.min(2, Math.max(...days, 1))))}>+ Abschnitt ab einem Tag</button>
+          <button className="btn small" onClick={() => setDraft({ ...toSectionValues(b, undefined, "after"), name: "Rückreise" })}>+ Rückreise danach</button>
+        </div>
       )}
       {draft && <SectionForm {...p} bundle={b} v={draft} onChange={setDraft} onDone={() => setDraft(null)} />}
     </>
@@ -222,38 +245,88 @@ function SectionForm(p: Props & { bundle: TripBundle; v: SectionValues; onChange
   const [err, setErr] = useState<string>();
   const [confirm, setConfirm] = useState(false);
   const toggle = <T,>(list: T[], x: T): T[] => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
+  const all = sectionsOf(b.trip);
+  const isFirst = !!v.id && all[0]?.id === v.id;
+  const firstSplit = !v.id && all.length === 0 && b.stages.length > 0 && !(v.where === "day" && v.startDay === "1");
+
+  function changes(): Change[] {
+    const fields = {
+      name: v.name, countries: v.countries.split(/[,; ]+/).filter(Boolean),
+      ...(v.map ? { map: v.map } : {}),
+      routeProviders: v.routeProviders.length ? v.routeProviders : undefined,
+      staySources: v.staySources?.length ? v.staySources : undefined,
+      restName: v.restName,
+    };
+    if (v.id) return [putSection(b, { ...fields, id: v.id, startDay: Number(v.startDay) }, p.by)];
+    return addSection(b, { ...fields, where: v.where, startDay: Number(v.startDay), days: Number(v.days) }, p.by);
+  }
+
+  // Vorschau: was sich durch das Speichern ändert (Tage, Reisezeitraum, Abschnittsgrenzen)
+  let preview: string[] = [];
+  try {
+    const nb = applyChanges(b, changes());
+    const n = Number(v.days), last = Math.max(0, ...b.stages.map((s) => s.day));
+    if (!v.id && v.where === "before") {
+      if (last) preview.push(`Die bisherigen Tage 1–${last} werden Tag ${n + 1}–${last + n}; ihre Daten bleiben.`);
+      preview.push(`${newDays(1, n)} (${dateRange(nb.stages[0]?.date, nb.stages[n - 1]?.date)}).`);
+    } else if (!v.id && v.where === "after") {
+      preview.push(`${newDays(last + 1, last + n)} (${dateRange(nb.stages.at(-n)?.date, nb.stages.at(-1)?.date)}).`);
+    } else {
+      preview = sectionMovesText(sectionMoves(b.stages.map((s) => s.day), b.trip, nb.trip)).filter((t) => !t.includes("von –"));
+    }
+    if (nb.trip.startDate !== b.trip.startDate) preview.push(`Reisebeginn rückt auf ${fmtDate(nb.trip.startDate)} ${nb.trip.startDate.slice(0, 4)}.`);
+    if (nb.trip.endDate !== b.trip.endDate) preview.push(`Reiseende rückt auf ${fmtDate(nb.trip.endDate)} ${nb.trip.endDate.slice(0, 4)}.`);
+    if (firstSplit) {
+      const rest = sectionsOf(nb.trip).find((x) => x.name === (v.restName.trim() || restSectionName(b.trip)));
+      const r = rest && sectionDays(nb.trip, rest.id);
+      const to = r && (r.to ?? Math.max(...nb.stages.map((s) => s.day)));
+      if (r) preview.push(`${dayRange(r.from, to!)} ${r.from === to ? "wird" : "werden"} Abschnitt „${rest!.name}“.`);
+    }
+  } catch { /* Fehler zeigt erst „Speichern“ */ }
+
   async function save() {
-    let c: Change;
-    try {
-      c = putSection(b, {
-        ...(v.id ? { id: v.id } : {}), name: v.name, startDay: Number(v.startDay),
-        countries: v.countries.split(/[,; ]+/).filter(Boolean),
-        ...(v.map ? { map: v.map } : {}),
-        routeProviders: v.routeProviders.length ? v.routeProviders : undefined,
-        staySources: v.staySources?.length ? v.staySources : undefined,
-      }, p.by);
-    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return; }
+    let c: Change[];
+    try { c = changes(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return; }
     setErr(undefined);
-    if (await p.onCommit([c])) p.onDone();
+    if (await p.onCommit(c)) p.onDone();
   }
   async function del() {
     if (!v.id) return;
     try { if (await p.onCommit([deleteSection(b, v.id, p.by)])) p.onDone(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
   }
+  const kicker = v.id ? "Abschnitt bearbeiten" : v.where === "before" ? "Neuer Abschnitt vor der Reise" : v.where === "after" ? "Neuer Abschnitt nach der Reise" : "Neuer Abschnitt";
   return (
     <form className="card editor" onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <div className="card-kicker">{v.id ? "Abschnitt bearbeiten" : "Neuer Abschnitt"}</div>
+      <div className="card-kicker">{kicker}</div>
       <div className="row">
         <Field label="Name"><Text value={v.name} onChange={(name) => set({ name })} placeholder="z. B. Frankreich" autoFocus={!v.id} /></Field>
         <Field label="Länder" hint="Kürzel, z. B. FR, ES"><Text value={v.countries} onChange={(countries) => set({ countries })} placeholder="FR" /></Field>
       </div>
-      <Field label="Erster Tag" hint="reicht bis zum Tag vor dem nächsten Abschnitt">
-        <select value={v.startDay} onChange={(e) => set({ startDay: e.target.value })}>
-          {(b.stages.length ? b.stages : [{ id: "tag-1", day: 1, title: "Tag 1" }]).map((st) => (
-            <option key={st.id} value={st.day}>Tag {st.day} – {st.title}</option>
-          ))}
-        </select>
-      </Field>
+      {!v.id && (
+        <Field label="Lage">
+          <Choice value={v.where} onChange={(where) => set({ where, days: String(where === "day" ? v.days : suggestedDays(b, where)) })}
+            options={[["before", "vor Tag 1 (neue Tage)"], ["day", "ab einem Tag"], ["after", "nach dem letzten Tag (neue Tage)"]]} />
+        </Field>
+      )}
+      {!v.id && v.where !== "day" ? (
+        <Field label="Neue Tage" hint={v.where === "before" ? "leere Etappen vor der Reise; die Reise beginnt entsprechend früher" : "leere Etappen am Ende; das Reiseende wird bei Bedarf verlängert"}>
+          <input type="number" min={1} max={60} value={v.days} onChange={(e) => set({ days: e.target.value })} />
+        </Field>
+      ) : (
+        <Field label="Erster Tag" hint={isFirst ? "Der erste Abschnitt beginnt immer an Tag 1." : "reicht bis zum Tag vor dem nächsten Abschnitt"}>
+          <select value={isFirst ? "1" : v.startDay} disabled={isFirst} onChange={(e) => set({ startDay: e.target.value })}>
+            {(b.stages.length ? b.stages : [{ id: "tag-1", day: 1, title: "Tag 1" }]).map((st) => (
+              <option key={st.id} value={st.day}>Tag {st.day} – {st.title}</option>
+            ))}
+          </select>
+        </Field>
+      )}
+      {firstSplit && (
+        <Field label="Name für die übrigen Tage" hint="Jeder Tag liegt in einem Abschnitt; die bisherigen Tage werden dieser Abschnitt.">
+          <Text value={v.restName} onChange={(restName) => set({ restName })} />
+        </Field>
+      )}
+      {preview.length > 0 && <ul className="field-hint preview">{preview.map((t) => <li key={t}>{t}</li>)}</ul>}
       <Field label="Karte" hint="für diesen Abschnitt">
         <select value={v.map} onChange={(e) => set({ map: e.target.value })}>
           <option value="">wie die Reise</option>
@@ -289,7 +362,7 @@ function SectionForm(p: Props & { bundle: TripBundle; v: SectionValues; onChange
           ? <button type="button" className="btn danger" onClick={del} disabled={p.busy}>Wirklich löschen?</button>
           : <button type="button" className="btn ghost danger-text" onClick={() => setConfirm(true)}>Löschen</button>)}
       </div>
-      {confirm && <p className="field-hint">Nur der Abschnitt wird gelöscht. Seine Etappen gehören danach zum vorigen Abschnitt.</p>}
+      {confirm && <p className="field-hint">Nur der Abschnitt wird gelöscht, die Etappen bleiben. Sie gehören danach zum {isFirst ? "nächsten" : "vorigen"} Abschnitt.</p>}
     </form>
   );
 }

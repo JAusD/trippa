@@ -5,6 +5,7 @@ import {
 } from "./schema.js";
 import { DEFAULT_POI_CATEGORIES, DEFAULT_STAY_TYPES } from "./categories.js";
 import { matchPinchCheck, pinchId, sectionPoints } from "./pinch.js";
+import { restSectionName } from "./sections.js";
 import { defaultVehicle, fmtDriveTime, routeWeights, stageVehicle, toStageRoute, type RouteResult } from "./routing.js";
 
 /**
@@ -46,10 +47,22 @@ export function newStay(b: TripBundle, fields: Record<string, unknown>, by: stri
 export function newStage(b: TripBundle, by: string, day?: number): Stage {
   const d = day ?? Math.max(0, ...b.stages.map((s) => s.day)) + 1;
   if (b.stages.some((s) => s.day === d)) throw new Error(`Tag ${d} gibt es schon.`);
-  const date = new Date(b.trip.startDate + "T12:00:00Z");
-  date.setUTCDate(date.getUTCDate() + d - 1);
-  return Stage.parse({ id: stageId(d), day: d, date: date.toISOString().slice(0, 10), title: `Tag ${d}`, updatedAt: now(), updatedBy: by });
+  // Datum: Tag nach der vorigen Etappe, sonst aus dem Reisebeginn
+  const prev = b.stages.find((s) => s.day === d - 1)?.date;
+  const date = prev ? addDays(prev, 1) : addDays(b.trip.startDate, d - 1);
+  // nach dem Einfügen von Anreisetagen trägt z. B. Tag 4 die ID tag-01; die ID bleibt, damit Verweise und Zwischenspeicher gelten
+  return Stage.parse({ id: uniqueId(stageId(d), b.stages), day: d, date, title: `Tag ${d}`, updatedAt: now(), updatedBy: by });
 }
+
+/** Datum (JJJJ-MM-TT) plus n Tage. */
+export function addDays(iso: string, n: number): string {
+  const d = new Date(iso + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Tage zwischen zwei Daten (b − a). */
+export const daysBetween = (a: string, b: string) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 864e5);
 
 /** Ändert einen Eintrag (Patch-Regeln wie im MCP-Server: null entfernt ein Feld). */
 export function patchItem<K extends ItemKind>(b: TripBundle, kind: K, id: string, p: Record<string, unknown>, by: string): Change {
@@ -246,7 +259,10 @@ export function setStageVehicle(b: TripBundle, day: number, vehicleId: string | 
 
 // ---------- Abschnitte ----------
 
-/** Abschnitte brauchen eindeutige IDs und Starttage. */
+/**
+ * Regeln: eindeutige IDs und Starttage; gibt es Abschnitte, beginnt der erste an Tag 1 (jeder Tag liegt in einem).
+ * Lücken und Überlappungen gibt es nicht, weil jeder Abschnitt bis zum nächsten reicht.
+ */
 function checkSections(all: TripSection[]) {
   const ids = new Set<string>(), days = new Map<number, string>();
   for (const s of all) {
@@ -257,38 +273,151 @@ function checkSections(all: TripSection[]) {
   }
 }
 
+/** Erster Abschnitt beginnt an Tag 1 (ältere Einträge mit späterem Start werden beim Speichern angeglichen). */
+function coverAll(all: TripSection[]): TripSection[] {
+  const sorted = [...all].sort((a, b) => a.startDay - b.startDay);
+  return sorted.map((s, i) => (i === 0 && s.startDay !== 1 ? { ...s, startDay: 1 } : s));
+}
+
 /** Werte eines Abschnitts aus dem Formular; leere Listen und Texte heißen „wie die Reise“. */
 export interface SectionFields {
   id?: string; name: string; startDay: number; countries?: string[]; map?: string;
   routeProviders?: TripSection["routeProviders"]; staySources?: TripSection["staySources"]; note?: string;
 }
 
-/**
- * Legt einen Abschnitt an (ohne id) oder ersetzt ihn (mit id). Er reicht bis zum Tag vor dem nächsten Abschnitt.
- * Länderkürzel werden großgeschrieben; leere Angaben entfallen (dann gilt die Einstellung der Reise).
- */
-export function putSection(b: TripBundle, f: SectionFields, by: string): Change {
-  const t = normalizeTrip(b.trip);
+function sectionFrom(f: SectionFields, id: string): TripSection {
   if (!f.name?.trim()) throw new Error("Bitte einen Namen für den Abschnitt eingeben.");
   if (!Number.isInteger(f.startDay) || f.startDay < 1) throw new Error("Bitte den ersten Tag des Abschnitts wählen.");
-  const id = f.id ?? uniqueId(slugify(f.name), t.sections);
   const countries = [...new Set((f.countries ?? []).map((c) => c.trim().toUpperCase()).filter(Boolean))];
-  const sec = TripSection.parse({
+  return TripSection.parse({
     id, name: f.name.trim(), startDay: f.startDay, countries,
     ...(f.map ? { map: f.map } : {}),
     ...(f.routeProviders?.length ? { routeProviders: f.routeProviders } : {}),
     ...(f.staySources?.length ? { staySources: f.staySources } : {}),
     ...(f.note?.trim() ? { note: f.note.trim() } : {}),
   });
-  const sections = t.sections.some((x) => x.id === id) ? t.sections.map((x) => (x.id === id ? sec : x)) : [...t.sections, sec];
-  return { op: "trip", trip: tripWith(t, { sections }, by) };
 }
 
-/** Löscht einen Abschnitt; seine Etappen gehören danach zum vorigen Abschnitt (oder zu keinem). */
+const lastDay = (b: TripBundle) => Math.max(0, ...b.stages.map((s) => s.day));
+
+/**
+ * Ändert einen Abschnitt (mit id) oder legt einen an einem bestehenden Tag an (ohne id).
+ * Prüft: Starttag innerhalb der Etappen; beim Ändern bleibt die Reihenfolge (zwischen vorigem und nächstem Abschnitt),
+ * damit kein Abschnitt leer wird. Der erste Abschnitt beginnt immer an Tag 1.
+ * Ist es der erste Abschnitt der Reise und beginnt er nach Tag 1, nehmen die Tage davor einen weiteren Abschnitt auf
+ * (`restName`, Standard: Reisename ohne Jahr). Für An- und Abreise vor bzw. nach den Etappen: addSection.
+ */
+export function putSection(b: TripBundle, f: SectionFields & { restName?: string }, by: string): Change {
+  const t = normalizeTrip(b.trip);
+  const all = coverAll(t.sections);
+  const cur = f.id ? all.find((x) => x.id === f.id) : undefined;
+  if (f.id && !cur) throw new Error(`Abschnitt ${f.id} nicht gefunden.`);
+  const end = Math.max(lastDay(b), 1);
+  if (f.startDay > end) throw new Error(`Die Reise hat nur ${end} Tage. Für eine Rückreise „nach der Reise“ wählen.`);
+  let sections: TripSection[];
+  if (cur) {
+    const i = all.indexOf(cur);
+    const startDay = i === 0 ? 1 : f.startDay;
+    const prev = all[i - 1], next = all[i + 1];
+    if (prev && startDay <= prev.startDay) throw new Error(`„${cur.name}“ muss nach „${prev.name}“ beginnen (ab Tag ${prev.startDay + 1}), sonst bliebe „${prev.name}“ leer.`);
+    if (next && startDay >= next.startDay) throw new Error(`„${cur.name}“ muss vor „${next.name}“ beginnen (spätestens Tag ${next.startDay - 1}), sonst bliebe er leer.`);
+    sections = all.map((x) => (x.id === cur.id ? sectionFrom({ ...f, startDay }, cur.id) : x));
+  } else {
+    const sec = sectionFrom(f, uniqueId(slugify(f.name), all));
+    if (all.some((x) => x.startDay === sec.startDay)) throw new Error(`An Tag ${sec.startDay} beginnt schon „${all.find((x) => x.startDay === sec.startDay)!.name}“.`);
+    sections = [...all, sec];
+    if (!all.length && sec.startDay > 1) sections.push(restSection(t, sections, f.restName, 1));
+  }
+  return { op: "trip", trip: tripWith(t, { sections: coverAll(sections) }, by) };
+}
+
+function restSection(t: Trip, taken: TripSection[], name: string | undefined, startDay: number): TripSection {
+  const n = name?.trim() || restSectionName(t);
+  return TripSection.parse({ id: uniqueId(slugify(n), taken), name: n, startDay, countries: [] });
+}
+
+/** Wie viele leere Tage ein neuer An- oder Abreise-Abschnitt vorschlägt: die Lücke zum Reisebeginn bzw. -ende, sonst 1. */
+export function suggestedDays(b: TripBundle, where: "before" | "after"): number {
+  const st = [...b.stages].sort((a, c) => a.day - c.day);
+  const first = st[0]?.date, last = st.at(-1)?.date;
+  const gap = where === "before" ? (first ? daysBetween(b.trip.startDate, first) : 0) : (last ? daysBetween(last, b.trip.endDate) : 0);
+  return Math.max(1, gap);
+}
+
+/**
+ * Fügt `count` leere Tage vor Tag 1 (Anreise) oder nach dem letzten Tag (Rückreise) ein.
+ * Vorne rücken alle Tage um `count` nach hinten (Etappen, Tag der Sehenswürdigkeiten, Starttage der Abschnitte);
+ * ihre Kalenderdaten und IDs bleiben, damit Buchungen, Verweise und Routen stimmen. Reisebeginn bzw. -ende
+ * werden erweitert, wenn die neuen Tage außerhalb liegen.
+ */
+export function insertDays(b: TripBundle, where: "before" | "after", count: number, by: string): Change[] {
+  if (!Number.isInteger(count) || count < 1 || count > 60) throw new Error("Bitte 1 bis 60 Tage angeben.");
+  const t = normalizeTrip(b.trip);
+  const st = [...b.stages].sort((a, c) => a.day - c.day);
+  const out: Change[] = [];
+  let next: TripBundle = { ...b, trip: t };
+  if (where === "before") {
+    const firstDate = st[0]?.date ?? t.startDate;
+    const start = addDays(firstDate, -count);
+    // von hinten nach vorn verschieben, damit nie zwei Etappen denselben Tag tragen
+    for (const s of [...st].reverse()) out.push(patchItem(next, "stages", s.id, { day: s.day + count }, by));
+    for (const p of b.pois) if (p.day !== undefined) out.push(patchItem(next, "pois", p.id, { day: p.day + count }, by));
+    const sections = coverAll(t.sections).map((s, i) => ({ ...s, startDay: i === 0 ? 1 : s.startDay + count }));
+    const trip = tripWith(t, { sections, ...(start < t.startDate ? { startDate: start } : {}) }, by);
+    out.push({ op: "trip", trip });
+    next = applyChanges(next, out);
+    for (let d = 1; d <= count; d++) {
+      const item = Stage.parse({ ...newStage(next, by, d), date: addDays(start, d - 1) });
+      out.push({ op: "put", kind: "stages", item });
+      next = applyChanges(next, [{ op: "put", kind: "stages", item }]);
+    }
+  } else {
+    const last = st.at(-1);
+    const lastDate = last?.date ?? addDays(t.startDate, (last?.day ?? 0) - 1);
+    for (let d = 1; d <= count; d++) {
+      const item = Stage.parse({ ...newStage(next, by, (last?.day ?? 0) + d), date: addDays(lastDate, d) });
+      out.push({ op: "put", kind: "stages", item });
+      next = applyChanges(next, [{ op: "put", kind: "stages", item }]);
+    }
+    const end = addDays(lastDate, count);
+    if (end > t.endDate) out.push({ op: "trip", trip: tripWith(next.trip, { endDate: end }, by) });
+  }
+  return out;
+}
+
+/**
+ * Legt einen Abschnitt an: an einem bestehenden Tag (`where: "day"`, mit startDay) oder mit `days` neuen leeren Tagen
+ * vor der Reise (Anreise) bzw. danach (Rückreise). Hat die Reise noch keine Abschnitte, werden die übrigen Tage
+ * ein eigener Abschnitt (`restName`, Standard: Reisename ohne Jahr), damit jeder Tag in einem Abschnitt liegt.
+ */
+export function addSection(b: TripBundle, f: Omit<SectionFields, "id" | "startDay"> & { where: "before" | "after" | "day"; startDay?: number; days?: number; restName?: string }, by: string): Change[] {
+  if (!f.name?.trim()) throw new Error("Bitte einen Namen für den Abschnitt eingeben.");
+  if (f.where === "day") return [putSection(b, { ...f, startDay: f.startDay ?? 1 }, by)];
+  const had = normalizeTrip(b.trip).sections.length > 0;
+  const hadStages = b.stages.length > 0;
+  const out = insertDays(b, f.where, f.days ?? suggestedDays(b, f.where), by);
+  const nb = applyChanges(b, out);
+  const t = normalizeTrip(nb.trip);
+  const days = f.days ?? suggestedDays(b, f.where);
+  const startDay = f.where === "before" ? 1 : lastDay(nb) - days + 1;
+  const sec = sectionFrom({ ...f, startDay }, uniqueId(slugify(f.name), t.sections));
+  let sections = [...t.sections, sec];
+  // erste Unterteilung: die bisherigen Tage werden ein Abschnitt
+  if (!had && hadStages) sections.push(restSection(t, sections, f.restName, f.where === "before" ? days + 1 : 1));
+  if (f.where === "before" && had) {
+    // bisher erster Abschnitt beginnt jetzt nach der Anreise
+    const old = coverAll(t.sections)[0]!;
+    sections = sections.map((x) => (x.id === old.id ? { ...x, startDay: days + 1 } : x));
+  }
+  out.push({ op: "trip", trip: tripWith(t, { sections: coverAll(sections) }, by) });
+  return out;
+}
+
+/** Löscht einen Abschnitt; seine Etappen gehören danach zum vorigen Abschnitt (beim ersten zum nächsten). Die Etappen bleiben. */
 export function deleteSection(b: TripBundle, id: string, by: string): Change {
   const t = normalizeTrip(b.trip);
   if (!t.sections.some((x) => x.id === id)) throw new Error(`Abschnitt ${id} nicht gefunden.`);
-  return { op: "trip", trip: tripWith(t, { sections: t.sections.filter((x) => x.id !== id) }, by) };
+  return { op: "trip", trip: tripWith(t, { sections: coverAll(t.sections.filter((x) => x.id !== id)) }, by) };
 }
 
 /** Wendet Änderungen auf ein Bündel im Speicher an (für sofortige Anzeige und Tests). */
