@@ -4,6 +4,7 @@ import {
 } from "@trippa/shared/browser";
 import { Editor, type Draft } from "./Editor";
 import { Icon } from "./icons";
+import { ParkingBlock, type ParkingState } from "./parking";
 import {
   AMENITIES, DOG_TEXT, fmtDate, groupBy, poiDay,
   type PoiFilter, type Selection, type StayFilter, type Tab,
@@ -31,6 +32,8 @@ export interface Props {
   /** Gezeigter Abschnitt (null = gesamte Reise); `bundle` ist dann nur sein Ausschnitt. */
   section?: TripSection | null;
   onSection?: (id: string | null) => void;
+  /** Parkplätze der gewählten Sehenswürdigkeit. */
+  parking?: ParkingState;
 }
 
 export interface EditApi {
@@ -119,7 +122,7 @@ export function DetailCard(p: Props) {
   }
   if (selection?.kind === "poi") {
     const poi = bundle.pois.find((x) => x.id === selection.id);
-    return poi ? <PoiCard bundle={bundle} poi={poi} cats={cats} onSelect={p.onSelect} edit={p.edit} /> : null;
+    return poi ? <PoiCard bundle={bundle} poi={poi} cats={cats} onSelect={p.onSelect} edit={p.edit} parking={p.parking?.poiId === poi.id ? p.parking : undefined} /> : null;
   }
   if (selection?.kind === "stay") {
     const s = bundle.stays.find((x) => x.id === selection.id);
@@ -302,7 +305,7 @@ function StageCard(p: Props & { stage: Stage; cats: Map<string, Cat>; types: Map
   );
 }
 
-function PoiCard({ bundle, poi, cats, onSelect, edit }: { bundle: TripBundle; poi: Poi; cats: Map<string, Cat>; onSelect: (s: Selection) => void; edit?: EditApi }) {
+function PoiCard({ bundle, poi, cats, onSelect, edit, parking }: { bundle: TripBundle; poi: Poi; cats: Map<string, Cat>; onSelect: (s: Selection) => void; edit?: EditApi; parking?: ParkingState }) {
   const d = poiDay(bundle, poi);
   return (
     <article className="card">
@@ -320,6 +323,7 @@ function PoiCard({ bundle, poi, cats, onSelect, edit }: { bundle: TripBundle; po
       {poi.routeRelation && d && poi.routeRelation !== `Tag ${d}` && <p className="meta">{poi.routeRelation}</p>}
       {poi.note && <p className="note">{poi.note}</p>}
       <Links links={poi.links} lat={poi.lat} lon={poi.lon} />
+      {parking && <ParkingBlock p={parking} />}
       {edit && bundle.stages.length > 0 && (
         <div className="quick">
           <span>Einplanen:</span>

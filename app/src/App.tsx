@@ -8,6 +8,7 @@ import { FilterOverlay } from "./Filters";
 import { RouteOverlay, RouteSection } from "./RouteOverlay";
 import { useRoutes } from "./routes";
 import { InfoCard } from "./InfoCard";
+import { useParking } from "./parking";
 import { PROVIDERS, defaultProvider } from "./providers";
 import type { Change } from "@trippa/shared/browser";
 import { addStage, deleteChanges, draftToChanges, poiDraft, stageDraft, stayDraft, type Draft } from "./Editor";
@@ -107,6 +108,10 @@ export function App() {
 
   // Routen: Varianten je Anbieter und Gewicht
   const routes = useRoutes(view, canEdit ? commit : undefined, by);
+
+  // Parkplätze der gewählten Sehenswürdigkeit (bei Bedarf aus OpenStreetMap)
+  const selPoi = selection?.kind === "poi" ? bundle?.pois.find((x) => x.id === selection.id) : undefined;
+  const parking = useParking(bundle, selPoi);
 
   const pois = useMemo(() => (view && poiFilter ? view.pois.filter((p) => poiVisible(view, poiFilter, p)) : []), [view, poiFilter]);
   const stays = useMemo(() => (view && stayFilter ? view.stays.filter((s) => stayVisible(stayFilter, s)) : []), [view, stayFilter]);
@@ -287,7 +292,7 @@ export function App() {
 
   const routeProps = view ? { bundle: view, routes, selectedDay: selection?.kind === "stage" ? selection.day : null, canSave: canEdit } : null;
   const sideProps: SideProps | null = view && poiFilter && stayFilter ? {
-    bundle: view, tab, section, onSection: setSection, onTab: changeTab, selection, onSelect: select, pois, stays,
+    bundle: view, tab, section, onSection: setSection, onTab: changeTab, selection, onSelect: select, pois, stays, parking,
     poiFilter, onPoiFilter: setPoiFilter, stayFilter, onStayFilter: setStayFilter,
     edit: canEdit ? {
       draft, picking, busy, error: editError, by,
@@ -425,6 +430,7 @@ export function App() {
             providerId={providerId} onSelect={select} onProviderError={onProviderError}
             picking={picking} onMapClick={onMapClick} draftPos={draftPos}
             routeLines={routes.lines} sketchDays={routes.sketchDays} diffs={routes.shownDiffs}
+            parking={parking}
             activeDiff={routes.active?.id} onDiffClick={(day, id) => { select({ kind: "stage", day }); routes.setActive({ day, id }); }} />
           </div>
         </main>

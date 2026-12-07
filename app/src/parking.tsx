@@ -1,0 +1,133 @@
+import { useEffect, useState } from "react";
+import {
+  PARKING_FIT_LABEL, PARKING_RADIUS_M, PARKING_RADIUS_WIDE_M, defaultVehicle, findParking, fmtDistance, osmLink, stageVehicle,
+  type ParkingSpot, type Poi, type TripBundle,
+} from "@trippa/shared/browser";
+import { poiDay } from "./model";
+
+/** Ergebnisse dieser Sitzung je Ziel, Umkreis und Fahrzeug (je Ziel nur eine Abfrage). */
+const cache = new Map<string, ParkingSpot[]>();
+
+export interface ParkingState {
+  poiId: string;
+  /** Parkplätze anzeigen und beim Öffnen eines Ziels laden (gespeichert im Browser). */
+  on: boolean;
+  setOn: (on: boolean) => void;
+  loading: boolean;
+  spots?: ParkingSpot[];
+  error?: string;
+  radiusM: number;
+  vehicleName: string;
+  widen: () => void;
+  retry: () => void;
+  /** Hervorgehobener Parkplatz (Klick in der Liste oder auf der Karte). */
+  active: string | null;
+  setActive: (osm: string | null) => void;
+  /** Ausschnitt auf Ziel und Parkplätze setzen (Zähler, damit derselbe Klick erneut wirkt). */
+  fitTick: number;
+  fit: () => void;
+}
+
+/** Lädt die Parkplätze des gewählten Ziels bei Bedarf (Overpass), für das Fahrzeug seiner Etappe. */
+export function useParking(bundle: TripBundle | null, poi: Poi | undefined): ParkingState | undefined {
+  const [on, setOnRaw] = useState(() => localStorage.getItem("trippa.parking") !== "aus");
+  const setOn = (x: boolean) => { setOnRaw(x); localStorage.setItem("trippa.parking", x ? "an" : "aus"); };
+  const [radiusM, setRadius] = useState(PARKING_RADIUS_M);
+  const [spots, setSpots] = useState<ParkingSpot[]>();
+  const [error, setError] = useState<string>();
+  const [loading, setLoading] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [active, setActive] = useState<string | null>(null);
+  const [fitTick, setFitTick] = useState(0);
+
+  const day = bundle && poi ? poiDay(bundle, poi) : undefined;
+  const st = day !== undefined ? bundle?.stages.find((s) => s.day === day) : undefined;
+  const vehicle = bundle ? (st ? stageVehicle(bundle, st) : defaultVehicle(bundle.trip)) : undefined;
+  const vKey = vehicle ? `${vehicle.heightM}|${Math.max(vehicle.lengthM, vehicle.lengthWithRackM ?? 0)}` : "";
+
+  // neues Ziel: Umkreis zurücksetzen
+  useEffect(() => { setRadius(PARKING_RADIUS_M); setActive(null); }, [poi?.id]);
+
+  useEffect(() => {
+    setError(undefined);
+    if (!poi || !vehicle || !on) { setSpots(undefined); setLoading(false); return; }
+    const key = `${poi.lat.toFixed(5)},${poi.lon.toFixed(5)}|${radiusM}|${vKey}`;
+    const hit = cache.get(key);
+    if (hit) { setSpots(hit); setLoading(false); return; }
+    setSpots(undefined); setLoading(true);
+    const ctl = new AbortController();
+    findParking({ lat: poi.lat, lon: poi.lon, vehicle, radiusM, signal: ctl.signal })
+      .then((res) => { cache.set(key, res); setSpots(res); })
+      .catch((e) => { if (!ctl.signal.aborted) setError(e instanceof Error ? e.message : String(e)); })
+      .finally(() => { if (!ctl.signal.aborted) setLoading(false); });
+    return () => ctl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [poi?.id, poi?.lat, poi?.lon, radiusM, vKey, on, attempt]);
+
+  if (!poi || !vehicle) return undefined;
+  return {
+    poiId: poi.id, on, setOn, loading, spots, error, radiusM, vehicleName: vehicle.name,
+    widen: () => setRadius(PARKING_RADIUS_WIDE_M), retry: () => setAttempt((a) => a + 1),
+    active, setActive, fitTick, fit: () => setFitTick((t) => t + 1),
+  };
+}
+
+/** Höchstens so viele passende Parkplätze in der Liste; die übrigen hinter „weitere“. */
+const SHOW = 6;
+
+function SpotRow({ s, p }: { s: ParkingSpot; p: ParkingState }) {
+  const facts = [s.fee === true ? "kostenpflichtig" : s.fee === false ? "kostenlos" : "", s.capacity ? (s.capacity === 1 ? "1 Stellplatz" : `${s.capacity} Stellplätze`) : "", ...s.notes].filter(Boolean);
+  return (
+    <li className={`park-row fit-${s.fit}${p.active === s.osm ? " act" : ""}`}
+      onClick={() => { p.setActive(s.osm); p.fit(); }} title="Klicken: auf der Karte zeigen">
+      <span className={`park-p fit-${s.fit}`}>P</span>
+      <span className="park-main">
+        <b>{s.name ?? (s.fit === "wohnmobil" ? PARKING_FIT_LABEL.wohnmobil : "Parkplatz")}</b> <span className="park-dist">{fmtDistance(s.distanceM)}</span>
+        {(s.fit === "nein" || (s.name && s.fit === "wohnmobil")) && <span className="park-fit"> · {PARKING_FIT_LABEL[s.fit]}</span>}
+        {facts.length > 0 && <span className="park-facts">{facts.join(" · ")}</span>}
+      </span>
+      <a href={osmLink([s.lat, s.lon])} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="In OpenStreetMap öffnen">OSM</a>
+    </li>
+  );
+}
+
+/** Abschnitt „Parkplätze in der Nähe“ in der Ortskarte einer Sehenswürdigkeit. */
+export function ParkingBlock({ p }: { p: ParkingState }) {
+  const head = (
+    <div className="park-head">
+      <span className="pinch-label park-label">Parkplätze in der Nähe</span>
+      <label className="park-toggle" title="Parkplätze beim Öffnen eines Ziels laden und auf der Karte zeigen">
+        <input type="checkbox" checked={p.on} onChange={(e) => p.setOn(e.target.checked)} /> zeigen
+      </label>
+    </div>
+  );
+  if (!p.on) return <div className="park-block">{head}</div>;
+  const fits = p.spots?.filter((s) => s.fit !== "nein") ?? [];
+  const bad = p.spots?.filter((s) => s.fit === "nein") ?? [];
+  const km = fmtDistance(p.radiusM);
+  return (
+    <div className="park-block">
+      {head}
+      {p.loading && <p className="muted">Suche Parkplätze im Umkreis von {km} …</p>}
+      {p.error && <><p className="warn-text">{p.error}</p><button className="btn small ghost" onClick={p.retry}>Erneut suchen</button></>}
+      {p.spots && (
+        <>
+          {fits.length === 0
+            ? <p className="muted">Kein passender Parkplatz im Umkreis von {km} in OpenStreetMap eingetragen.</p>
+            : <ul className="park-list">{fits.slice(0, SHOW).map((s) => <SpotRow key={s.osm} s={s} p={p} />)}</ul>}
+          {(fits.length > SHOW || bad.length > 0) && (
+            <details className="pinch-more">
+              <summary>{[fits.length > SHOW ? `${fits.length - SHOW} weitere` : "", bad.length ? `${bad.length} ungeeignet` : ""].filter(Boolean).join(", ")}</summary>
+              <ul className="park-list">{[...fits.slice(SHOW), ...bad].map((s) => <SpotRow key={s.osm} s={s} p={p} />)}</ul>
+            </details>
+          )}
+          <div className="row park-actions">
+            {p.spots.length > 0 && <button className="btn small ghost" onClick={() => { p.setActive(null); p.fit(); }}>Auf der Karte zeigen</button>}
+            {p.radiusM < PARKING_RADIUS_WIDE_M && <button className="btn small ghost" onClick={p.widen}>Weiter suchen ({fmtDistance(PARKING_RADIUS_WIDE_M)})</button>}
+          </div>
+          <p className="route-hint">Umkreis {km} Luftlinie, aus OpenStreetMap, bewertet für {p.vehicleName}. Grün: für Wohnmobile ausgewiesen, blau: keine Beschränkung eingetragen.</p>
+        </>
+      )}
+    </div>
+  );
+}
