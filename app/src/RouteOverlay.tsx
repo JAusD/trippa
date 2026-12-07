@@ -1,11 +1,24 @@
 import { useState } from "react";
-import { PROVIDER_INFO, defaultVehicle, fmtDriveTime, prefsText, routePoints, stageVehicle, type TripBundle } from "@trippa/shared/browser";
+import { PROVIDER_INFO, defaultVehicle, fmtDriveTime, fmtEur, type RouteToll, prefsText, routePoints, stageVehicle, type TripBundle } from "@trippa/shared/browser";
 import { useDraggable } from "./drag";
 import { providerReady, type RoutesState } from "./routes";
 import { PinchList, PinchPanel } from "./PinchPanel";
 import { ErrorBoundary } from "./ErrorBoundary";
 
 const de = (n: number) => n.toLocaleString("de-DE");
+
+/** Mautbetrag mit Hinweis (Länder, Systeme, Vignetten) als Tooltip. */
+function Toll({ t }: { t?: RouteToll }) {
+  if (!t) return <td className="toll muted">–</td>;
+  const tip = [
+    t.systems.length ? `Maut: ${t.systems.join(", ")}` : "Keine Streckenmaut",
+    t.countries.length ? `Länder: ${t.countries.join(", ")}` : "",
+    t.vignettes.length ? `Vignette nötig: ${t.vignettes.map((v) => `${v.name}${v.eur !== undefined ? ` (${fmtEur(v.eur)})` : ""}`).join(", ")}` : "",
+    t.incomplete ? "Nicht alle Beträge ließen sich in Euro umrechnen; die Summe ist zu niedrig." : "",
+    "Günstigster Tarif je Mautstelle, laut HERE.",
+  ].filter(Boolean).join("\n");
+  return <td className="toll" title={tip}>{fmtEur(t.eur)}{t.incomplete ? "+" : ""}{t.vignettes.length ? <span className="vig"> +V</span> : null}</td>;
+}
 
 /** Nennung der Routing-Anbieter, z. B. „Stadia Maps (© OpenStreetMap), HERE und Google“. */
 function credit(providers: (keyof typeof PROVIDER_INFO)[]): string {
@@ -116,7 +129,7 @@ function RouteControls({ bundle, routes: r, selectedDay, canSave }: Props) {
 
           {st && (
             <table className="route-table">
-              <thead><tr><th>Tag {st.day}</th><th>km</th><th>Fahrzeit</th><th /></tr></thead>
+              <thead><tr><th>Tag {st.day}</th><th>km</th><th>Fahrzeit</th>{rows.some((x) => x.result?.toll) && <th title="Maut ohne Vignetten (nur HERE); +V: Vignette nötig">Maut</th>}<th /></tr></thead>
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.style.key} className={`${r.shown.has(row.style.key) ? "" : "off"}${detail?.style.key === row.style.key ? " detail" : ""}`}
@@ -124,6 +137,7 @@ function RouteControls({ bundle, routes: r, selectedDay, canSave }: Props) {
                     <td><span className={`swatch${row.style.dashed ? " dashed" : ""}`} style={{ "--c": row.style.color } as React.CSSProperties} />{row.style.label}</td>
                     <td>{row.result ? de(Math.round(row.result.km)) : "–"}</td>
                     <td>{row.result ? fmtDriveTime(row.result.minutes) : "–"}</td>
+                    {rows.some((x) => x.result?.toll) && <Toll t={row.result?.toll} />}
                     <td className="route-state">
                       {(() => {
                         const d = r.diffs.filter((x) => x.day === st.day && x.provider === row.style.provider && x.lightT === row.style.weightT);
@@ -147,7 +161,7 @@ function RouteControls({ bundle, routes: r, selectedDay, canSave }: Props) {
 
           {st && detail?.result && labels.length > 1 && (
             <table className="route-table legs-table">
-              <thead><tr><th colSpan={3}>Teilstrecken · <span className={`swatch${detail.style.dashed ? " dashed" : ""}`} style={{ "--c": detail.style.color } as React.CSSProperties} />{detail.style.label}</th></tr></thead>
+              <thead><tr><th colSpan={detail.result.toll ? 4 : 3}>Teilstrecken · <span className={`swatch${detail.style.dashed ? " dashed" : ""}`} style={{ "--c": detail.style.color } as React.CSSProperties} />{detail.style.label}</th></tr></thead>
               <tbody>
                 {(detail.result.legs ?? []).length === labels.length - 1
                   ? (detail.result.legs ?? []).map((l, i) => (
@@ -155,28 +169,34 @@ function RouteControls({ bundle, routes: r, selectedDay, canSave }: Props) {
                       <td className="leg-name">{labels[i]} → {labels[i + 1]}</td>
                       <td>{de(Math.round(l.km))}</td>
                       <td>{fmtDriveTime(l.minutes)}</td>
+                      {detail.result!.toll && <td className="toll">{l.tollEur !== undefined ? fmtEur(l.tollEur) : "–"}</td>}
                     </tr>
                   ))
-                  : <tr><td colSpan={3} className="muted">Teilstrecken nach erneutem Berechnen von Tag {st.day}.</td></tr>}
+                  : <tr><td colSpan={detail.result.toll ? 4 : 3} className="muted">Teilstrecken nach erneutem Berechnen von Tag {st.day}.</td></tr>}
               </tbody>
             </table>
           )}
 
           {!st && r.totals.some((t) => t.n) && (
             <table className="route-table">
-              <thead><tr><th>Reise gesamt</th><th>km</th><th>Fahrzeit</th><th>Etappen</th></tr></thead>
+              <thead><tr><th>Reise gesamt</th><th>km</th><th>Fahrzeit</th>{r.totals.some((t) => t.toll) && <th title="Maut ohne Vignetten (nur HERE, alle Etappen berechnet); +V: Vignette nötig">Maut</th>}<th>Etappen</th></tr></thead>
               <tbody>
                 {r.totals.map((t) => (
                   <tr key={t.style.key} className={r.shown.has(t.style.key) ? "" : "off"}>
                     <td><span className={`swatch${t.style.dashed ? " dashed" : ""}`} style={{ "--c": t.style.color } as React.CSSProperties} />{t.style.label}</td>
                     <td>{t.n ? de(Math.round(t.km)) : "–"}</td>
                     <td>{t.n ? fmtDriveTime(t.minutes) : "–"}</td>
+                    {r.totals.some((x) => x.toll) && <Toll t={t.toll} />}
                     <td className="route-state">{t.n}/{t.of}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
+          {!st && (() => {
+            const vig = r.totals.flatMap((t) => t.toll?.vignettes ?? []).filter((v, i, a) => a.findIndex((x) => x.name === v.name) === i);
+            return vig.length ? <p className="route-hint">Vignetten (einmal je Reise, nicht in der Maut enthalten): {vig.map((v) => `${v.name}${v.eur !== undefined ? ` ${fmtEur(v.eur)}` : ""}`).join(", ")}.</p> : null;
+          })()}
 
           <div className="row route-actions">
             {st && <button className="btn small" disabled={!!r.progress} onClick={() => r.compute([st])}>Tag {st.day} berechnen</button>}

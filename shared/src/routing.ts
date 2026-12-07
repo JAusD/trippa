@@ -46,7 +46,21 @@ export interface RoutePoint { lat: number; lon: number; label: string }
 
 export interface RouteVariant { provider: RouteProviderId; weightT: number }
 
-export interface RouteLeg { km: number; minutes: number }
+export interface RouteLeg { km: number; minutes: number; /** Maut dieser Teilstrecke in Euro ohne Vignetten (nur HERE). */ tollEur?: number }
+
+/**
+ * Maut einer Route (nur HERE, `return=tolls`). Vignetten zählen nicht in `eur`, weil sie einmal je Reise
+ * gekauft werden; sie stehen getrennt in `vignettes`. Je Mautstelle zählt der günstigste Tarif.
+ */
+export interface RouteToll {
+  eur: number;
+  /** Mautsysteme und Länder (ISO-3), z. B. „ASFINAG“, „AUT“. */
+  systems: string[];
+  countries: string[];
+  vignettes: { name: string; country: string; eur?: number }[];
+  /** Mindestens ein Tarif ließ sich nicht in Euro umrechnen; die Summe ist dann zu niedrig. */
+  incomplete?: boolean;
+}
 
 export interface RouteResult extends RouteVariant {
   /** Linie als [lat, lon]. */
@@ -58,6 +72,8 @@ export interface RouteResult extends RouteVariant {
   warnings: string[];
   fingerprint: string;
   computedAt: string;
+  /** Maut (nur HERE). */
+  toll?: RouteToll;
 }
 
 export interface RouteKeys { stadia?: string; here?: string; google?: string }
@@ -201,13 +217,13 @@ export async function computeRoute(o: {
   return {
     provider: o.provider, weightT: o.weightT, ...r,
     km: Math.round(r.km * 10) / 10, minutes: Math.round(r.minutes),
-    legs: r.legs.map((l) => ({ km: Math.round(l.km * 10) / 10, minutes: Math.round(l.minutes) })),
+    legs: r.legs.map((l) => ({ km: Math.round(l.km * 10) / 10, minutes: Math.round(l.minutes), ...(l.tollEur !== undefined ? { tollEur: Math.round(l.tollEur * 100) / 100 } : {}) })),
     fingerprint: routeFingerprint(o.points, o.vehicle, o.weightT),
     computedAt: (o.now?.() ?? new Date()).toISOString(),
   };
 }
 
-type Raw = { coords: [number, number][]; km: number; minutes: number; warnings: string[]; legs: RouteLeg[] };
+type Raw = { coords: [number, number][]; km: number; minutes: number; warnings: string[]; legs: RouteLeg[]; toll?: RouteToll };
 
 async function stadia(points: RoutePoint[], v: RouteVehicle, weightT: number, key: string | undefined, f: Fetch): Promise<Raw> {
   const d = vehicleDims(v);
@@ -252,7 +268,8 @@ async function here(points: RoutePoint[], v: RouteVehicle, weightT: number, key:
   q.set("origin", ll(points[0]!));
   q.set("destination", ll(points.at(-1)!));
   for (const p of points.slice(1, -1)) q.append("via", ll(p));
-  q.set("return", "polyline,summary");
+  q.set("return", "polyline,summary,tolls");
+  q.set("currency", "EUR");
   q.set("lang", "de-DE");
   q.set("vehicle[height]", String(Math.round(d.heightM * 100)));
   q.set("vehicle[length]", String(Math.round(d.lengthM * 100)));
@@ -273,16 +290,74 @@ async function here(points: RoutePoint[], v: RouteVehicle, weightT: number, key:
   let m = 0, s = 0;
   const warnings: string[] = [];
   const legs: RouteLeg[] = [];
+  const toll: RouteToll = { eur: 0, systems: [], countries: [], vignettes: [] };
   for (const sec of route.sections ?? []) {
     const c = decodeFlexiblePolyline(sec.polyline);
     coords.push(...(coords.length ? c.slice(1) : c));
     m += sec.summary?.length ?? 0;
     s += sec.summary?.duration ?? 0;
-    legs.push({ km: (sec.summary?.length ?? 0) / 1000, minutes: (sec.summary?.duration ?? 0) / 60 });
+    const secToll = hereTolls(sec.tolls ?? [], toll);
+    legs.push({ km: (sec.summary?.length ?? 0) / 1000, minutes: (sec.summary?.duration ?? 0) / 60, tollEur: secToll });
     for (const n of sec.notices ?? []) if (n.title) warnings.push(n.title);
   }
-  return { coords, km: m / 1000, minutes: s / 60, warnings: [...new Set(warnings)], legs };
+  for (const n of j.notices ?? []) if (n.code === "currencyUnsupported") toll.incomplete = true;
+  toll.eur = Math.round(toll.eur * 100) / 100;
+  return { coords, km: m / 1000, minutes: s / 60, warnings: [...new Set(warnings)], legs, toll };
 }
+
+type HerePrice = { type?: string; currency?: string; value?: number; minimum?: number };
+type HereToll = { countryCode?: string; tollSystem?: string; fares?: { name?: string; price?: HerePrice; convertedPrice?: HerePrice }[] };
+
+/** Euro-Betrag eines Tarifs (umgerechneter Preis bevorzugt; bei Preisspannen der kleinste Wert). */
+function fareEur(f: { price?: HerePrice; convertedPrice?: HerePrice }): number | undefined {
+  for (const p of [f.convertedPrice, f.price]) {
+    if (p?.currency !== "EUR") continue;
+    const v = p.value ?? p.minimum;
+    if (typeof v === "number" && Number.isFinite(v)) return v;
+  }
+  return undefined;
+}
+
+/**
+ * Wertet die Mautstellen eines HERE-Abschnitts aus und ergänzt `acc` (Systeme, Länder, Vignetten).
+ * Liefert die Maut des Abschnitts in Euro ohne Vignetten.
+ */
+export function hereTolls(tolls: HereToll[], acc: RouteToll): number {
+  let sum = 0;
+  for (const t of tolls) {
+    const system = t.tollSystem ?? t.fares?.[0]?.name ?? "Maut";
+    const country = t.countryCode ?? "";
+    if (country && !acc.countries.includes(country)) acc.countries.push(country);
+    const prices = (t.fares ?? []).map(fareEur).filter((x): x is number => x !== undefined);
+    if ((t.fares ?? []).length && !prices.length) acc.incomplete = true;
+    const cheapest = prices.length ? Math.min(...prices) : undefined;
+    if (/vignet/i.test(system) || (t.fares ?? []).some((f) => /vignet/i.test(f.name ?? ""))) {
+      if (!acc.vignettes.some((x) => x.name === system)) acc.vignettes.push({ name: system, country, ...(cheapest !== undefined ? { eur: cheapest } : {}) });
+      continue;
+    }
+    if (!acc.systems.includes(system)) acc.systems.push(system);
+    if (cheapest !== undefined) { sum += cheapest; acc.eur += cheapest; }
+  }
+  return Math.round(sum * 100) / 100;
+}
+
+/** Summe der Maut mehrerer Routen; Vignetten je Name nur einmal. */
+export function sumTolls(list: (RouteToll | undefined)[]): RouteToll | undefined {
+  const have = list.filter((x): x is RouteToll => !!x);
+  if (!have.length) return undefined;
+  const out: RouteToll = { eur: 0, systems: [], countries: [], vignettes: [] };
+  for (const t of have) {
+    out.eur += t.eur;
+    for (const x of t.systems) if (!out.systems.includes(x)) out.systems.push(x);
+    for (const x of t.countries) if (!out.countries.includes(x)) out.countries.push(x);
+    for (const v of t.vignettes) if (!out.vignettes.some((y) => y.name === v.name)) out.vignettes.push(v);
+    if (t.incomplete) out.incomplete = true;
+  }
+  out.eur = Math.round(out.eur * 100) / 100;
+  return out;
+}
+
+export const fmtEur = (n: number) => n.toLocaleString("de-DE", { style: "currency", currency: "EUR", minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
 
 /** Google Routes API: Pkw-Route ohne Fahrzeugmaße (nur zum Vergleich). */
 async function google(points: RoutePoint[], v: RouteVehicle, key: string | undefined, f: Fetch): Promise<Raw> {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   CACHE_DAYS, PROVIDER_INFO, applyChanges, computeRoute, dropPinchCheck, matchPinchCheck, pinchId, requestPinchCheck, sectionPoints, divergentSections, decodePolyline, encodePolyline, fromStageRoute, isStale,
   routePoints, stageVariants, stageVehicle, storeRoute, tripVariants, variantKey,
+  sumTolls, type RouteToll,
   type Change, type OsmFinding, type PinchCheck, type RouteKeys, type RouteResult, type RouteVariant, type Stage, type TripBundle,
 } from "@trippa/shared/browser";
 
@@ -208,13 +209,16 @@ export function useRoutes(bundle: TripBundle | null, onCommit: ((c: Change[]) =>
     if (!bundle) return [];
     return styles.map((style) => {
       let km = 0, minutes = 0, n = 0, of = 0;
+      const tolls: (RouteToll | undefined)[] = [];
       for (const st of bundle.stages) {
         if (!stageKeys(bundle, st).has(style.key)) continue;
         of++;
         const row = rows(st).find((x) => x.style.key === style.key);
-        if (row?.result && !row.stale) { km += row.result.km; minutes += row.result.minutes; n++; }
+        if (row?.result && !row.stale) { km += row.result.km; minutes += row.result.minutes; n++; tolls.push(row.result.toll); }
       }
-      return { style, km, minutes, n, of };
+      // Maut nur, wenn jede berechnete Etappe dieser Variante eine Mautangabe hat (sonst wäre die Summe zu niedrig)
+      const toll = tolls.length && tolls.every(Boolean) ? sumTolls(tolls) : undefined;
+      return { style, km, minutes, n, of, toll };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bundle, mem, styles]);
