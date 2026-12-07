@@ -268,7 +268,7 @@ export const TOOLS = [
     name: "compute_route", title: "Wohnmobil-Route berechnen",
     description: "Berechnet die echte Straßenroute einer Etappe mit den Fahrzeugmaßen (Höhe, Länge, Gewicht): vom Nachtplatz des Vortags über die eingeplanten POIs (in Reihenfolge) zum Nachtplatz. " +
       "Anbieter: stadia (OpenStreetMap, Valhalla-Lkw-Profil), here (kommerzielle Lkw-Daten) und google (nur Pkw, ohne Maße, als Vergleich). Fahrzeug ist das Profil der Etappe (vehicleId, sonst das Standardprofil der Reise) mit seinen Routing-Wünschen (Autobahn, unbefestigte Wege, Maut, Fähren). Gerechnet wird bei stadia und here mit dem zulässigen Gesamtgewicht und mit dem Leichtgewicht (Standard 3,5 t). " +
-      "Stadia-Routen werden an der Etappe gespeichert (save=true; mit Gesamtgewicht auch km und Fahrzeit), HERE- und Google-Routen nur zurückgegeben, weil beide kein dauerhaftes Speichern erlauben. legs enthält km und Minuten je Teilstrecke.",
+      "Stadia-Routen werden an der Etappe gespeichert (save=true; mit Gesamtgewicht auch km und Fahrzeit), HERE- und Google-Routen nur zurückgegeben, weil beide kein dauerhaftes Speichern erlauben. legs enthält km und Minuten je Teilstrecke (bei here auch tollEur). here liefert zusätzlich toll: Maut in Euro ohne Vignetten (eur), Mautsysteme, Länder und nötige Vignetten.",
     input: {
       tripId, day: z.number().int().positive(),
       providers: z.array(z.enum(ROUTE_PROVIDERS)).optional().describe("Standard: die Anbieter des Abschnitts der Etappe (ohne Abschnitt alle), soweit ein Schlüssel hinterlegt ist (stadia geht auch ohne)"),
@@ -294,7 +294,7 @@ export const TOOLS = [
               if (ch.op === "put") { await ctx.store.putItem(tid, "stages", ch.item as Stage); b = { ...b, stages: b.stages.map((s) => (s.id === ch.item.id ? (ch.item as Stage) : s)) }; }
               saved = true;
             }
-            out.push({ provider, weightT: weightT || undefined, km: r.km, minutes: r.minutes, legs: r.legs, warnings: r.warnings, saved });
+            out.push({ provider, weightT: weightT || undefined, km: r.km, minutes: r.minutes, legs: r.legs, warnings: r.warnings, toll: r.toll, saved });
           } catch (e) {
             out.push({ provider, weightT, error: e instanceof Error ? e.message : String(e) });
           }

@@ -100,6 +100,43 @@ test("HERE: 3,5 t als Auto mit Maßen, 4,4 t als Lkw", async () => {
   await assert.rejects(computeRoute({ provider: "here", points: pts, vehicle: b.trip.vehicle, weightT: 4.4, keys: {}, fetch: fake }), /kein API-Schlüssel/);
 });
 
+test("HERE: Maut je Teilstrecke, günstigster Tarif, Vignetten getrennt", async () => {
+  const { sumTolls } = await import("../src/index.js");
+  const b = bundle();
+  const poly = "BFoz5xJ67i1B1B7PzIhaxL7Y";
+  let url = "";
+  const fake = async (u: string) => {
+    url = u;
+    return {
+      ok: true, status: 200, text: async () => "", json: async () => ({ routes: [{ sections: [
+        { polyline: poly, summary: { length: 50000, duration: 3600 }, tolls: [
+          { countryCode: "FRA", tollSystem: "SANEF", fares: [
+            { name: "A26", price: { type: "value", currency: "EUR", value: 21.4 }, paymentMethods: ["cash"] },
+            { name: "A26", price: { type: "value", currency: "EUR", value: 19.9 }, paymentMethods: ["transponder"] },
+          ] },
+          { countryCode: "AUT", tollSystem: "VIGNETTE AUSTRIA", fares: [{ name: "10-Tages-Vignette", price: { type: "value", currency: "EUR", value: 12.8 } }] },
+        ] },
+        { polyline: poly, summary: { length: 30000, duration: 1800 }, tolls: [
+          { countryCode: "GBR", tollSystem: "DARTFORD", fares: [{ name: "Dart Charge", price: { type: "value", currency: "GBP", value: 2.5 }, convertedPrice: { type: "value", currency: "EUR", value: 2.95 } }] },
+          { countryCode: "CHE", tollSystem: "BRÜCKE", fares: [{ name: "x", price: { type: "value", currency: "CHF", value: 5 } }] },
+        ] },
+      ] }] }),
+    };
+  };
+  const r = await computeRoute({ provider: "here", points: routePoints(b, b.stages[1]!), vehicle: b.trip.vehicle, weightT: 4.4, keys: { here: "k" }, fetch: fake });
+  const q = new URL(url).searchParams;
+  assert.match(q.get("return")!, /tolls/);
+  assert.equal(q.get("currency"), "EUR");
+  assert.equal(r.toll?.eur, 22.85); // 19,90 (günstigster Tarif) + 2,95; Vignette nicht
+  assert.deepEqual(r.legs.map((l) => l.tollEur), [19.9, 2.95]);
+  assert.deepEqual(r.toll?.vignettes, [{ name: "VIGNETTE AUSTRIA", country: "AUT", eur: 12.8 }]);
+  assert.deepEqual(r.toll?.countries, ["FRA", "AUT", "GBR", "CHE"]);
+  assert.equal(r.toll?.incomplete, true); // CHF ohne Umrechnung
+  const sum = sumTolls([r.toll, undefined, r.toll]);
+  assert.equal(sum?.eur, 45.7);
+  assert.equal(sum?.vignettes.length, 1);
+});
+
 test("Abweichungen: Abschnitt der leichten Route, den die schwere meidet", async () => {
   const { divergentSections } = await import("../src/index.js");
   // gemeinsamer Anfang und Schluss, dazwischen nimmt die leichte Route einen Bogen nach Norden

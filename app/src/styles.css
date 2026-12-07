@@ -434,3 +434,10 @@ button.vehicle:hover { border-style: solid; }
 .field-hint.preview { margin: 0; padding: 6px 10px 6px 22px; background: var(--paper-2); border-radius: 6px; }
 .field-hint.preview li { margin: 2px 0; }
 .editor input[type="number"] { font: inherit; width: 90px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); color: var(--ink); }
+
+/* Maut in den Routentabellen */
+.route-table td.toll { white-space: nowrap; text-align: right; }
+.route-table td.toll .vig { color: #b35c00; font-weight: 600; font-size: 12px; }
+/* mit Mautspalte wird es eng: Variantenname darf umbrechen, Zustandsspalte trennt Wörter */
+.route-table td:first-child { white-space: normal; }
+.route-table td.route-state { min-width: 44px; hyphens: auto; }
