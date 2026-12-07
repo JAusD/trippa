@@ -2,7 +2,7 @@ import { useState } from "react";
 import {
   DEFAULT_ROUTE_PREFS, ROUTE_PROVIDERS, PROVIDER_INFO, SourceKind, defaultVehicle, deleteSection, deleteVehicle, newTrip, patchTrip,
   prefsText, putSection, putVehicle, sectionDayText, sectionStages, sectionsOf, stageVehicle, vehicleTemplate,
-  addSection, applyChanges, restSectionName, sectionDays, sectionMoves, sectionMovesText, suggestedDays,
+  addSection, applyChanges, deletePet, putPet, tripPets, type Pet, restSectionName, sectionDays, sectionMoves, sectionMovesText, suggestedDays,
   type Change, type RoutePrefs, type RouteProviderId, type Trip, type TripBundle, type TripSection, type VehicleProfile,
 } from "@trippa/shared/browser";
 import { MAP_LABELS } from "./providers";
@@ -12,7 +12,7 @@ import { fmtDate } from "./model";
 
 const de = (n: number) => n.toLocaleString("de-DE");
 
-export type ManagerTab = "trips" | "sections" | "vehicles";
+export type ManagerTab = "trips" | "sections" | "vehicles" | "pets";
 
 interface Props {
   tab: ManagerTab;
@@ -32,11 +32,11 @@ interface Props {
   onCommit: (c: Change[]) => Promise<boolean>;
 }
 
-/** Dialog „Reisen & Fahrzeuge“: Reisen anlegen, wechseln, ändern, löschen; Fahrzeugprofile der offenen Reise pflegen. */
+/** Dialog „Reisen & Fahrzeuge“: Reisen anlegen, wechseln, ändern, löschen; Fahrzeugprofile und Haustiere der offenen Reise pflegen. */
 export function TripManager(p: Props) {
   return (
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) p.onClose(); }}>
-      <div className="modal" role="dialog" aria-label="Reisen, Abschnitte und Fahrzeuge">
+      <div className="modal" role="dialog" aria-label="Reisen, Abschnitte, Fahrzeuge und Haustiere">
         <div className="modal-head">
           <nav className="tabs">
             <button className={`tab${p.tab === "trips" ? " on" : ""}`} onClick={() => p.onTab("trips")}>Reisen <span className="count">{p.trips.length}</span></button>
@@ -46,12 +46,16 @@ export function TripManager(p: Props) {
             <button className={`tab${p.tab === "vehicles" ? " on" : ""}`} onClick={() => p.onTab("vehicles")} disabled={!p.bundle}>
               Fahrzeuge <span className="count">{p.bundle?.trip.vehicles.length ?? 0}</span>
             </button>
+            <button className={`tab${p.tab === "pets" ? " on" : ""}`} onClick={() => p.onTab("pets")} disabled={!p.bundle}>
+              Haustiere <span className="count">{p.bundle?.trip.pets?.length ?? 0}</span>
+            </button>
           </nav>
           <button className="icon-btn close" onClick={p.onClose} aria-label="Schließen" title="Schließen (Esc)">×</button>
         </div>
         <div className="modal-body">
           {p.tab === "trips" || !p.bundle ? <TripsPane {...p} />
             : p.tab === "sections" ? <SectionsPane {...p} bundle={p.bundle} />
+            : p.tab === "pets" ? <PetsPane {...p} bundle={p.bundle} />
             : <VehiclesPane {...p} bundle={p.bundle} />}
         </div>
       </div>
@@ -403,7 +407,7 @@ function VehiclesPane(p: Props & { bundle: TripBundle }) {
             <div className="grow">
               <div className="title">{v.name}{v.id === def.id && <span className="tag">Standard</span>}</div>
               <div className="meta">
-                {de(v.lengthM)}{v.lengthWithRackM ? ` (${de(v.lengthWithRackM)})` : ""} m lang · {de(v.heightM)} m hoch{v.widthM ? ` · ${de(v.widthM)} m breit` : ""} · {de(v.weightT)} t{v.lightWeightT ? ` / ${de(v.lightWeightT)} t` : ""}{v.dog ? " · mit Hund" : ""}
+                {de(v.lengthM)}{v.lengthWithRackM ? ` (${de(v.lengthWithRackM)})` : ""} m lang · {de(v.heightM)} m hoch{v.widthM ? ` · ${de(v.widthM)} m breit` : ""} · {de(v.weightT)} t{v.lightWeightT ? ` / ${de(v.lightWeightT)} t` : ""}
               </div>
               {prefsText(v.prefs) && <div className="meta">{prefsText(v.prefs)}</div>}
               <div className="meta">{uses(v.id)} von {b.stages.length} Etappen</div>
@@ -483,7 +487,6 @@ function VehicleForm(p: Props & { bundle: TripBundle; v: VehicleValues; onChange
       <div className="row wrap">
         <label className="check"><input type="checkbox" checked={v.prefs.avoidTolls} onChange={(e) => setPref({ avoidTolls: e.target.checked })} /> Maut meiden</label>
         <label className="check"><input type="checkbox" checked={v.prefs.avoidFerries} onChange={(e) => setPref({ avoidFerries: e.target.checked })} /> Fähren meiden</label>
-        <label className="check"><input type="checkbox" checked={v.dog} onChange={(e) => set({ dog: e.target.checked })} /> mit Hund</label>
       </div>
       <label className="check"><input type="checkbox" checked={v.makeDefault} disabled={isDefault} onChange={(e) => set({ makeDefault: e.target.checked })} /> Standard der Reise (für Etappen ohne eigene Wahl)</label>
       {err && <div className="form-error">{err}</div>}
@@ -496,6 +499,89 @@ function VehicleForm(p: Props & { bundle: TripBundle; v: VehicleValues; onChange
           : <button type="button" className="btn ghost danger-text" onClick={() => setConfirm(true)}>Löschen</button>)}
       </div>
       {confirm && <p className="field-hint">Etappen mit diesem Fahrzeug fahren danach mit dem Standard.</p>}
+    </form>
+  );
+}
+
+/* ---------- Haustiere ---------- */
+
+type PetValues = { id?: string; species: Pet["species"]; name: string; breed: string; weightKg: string };
+const SPECIES: [Pet["species"], string][] = [["hund", "Hund"], ["katze", "Katze"]];
+
+/** Haustiere der Reise: Art, Rasse und Gewicht steuern die Hinweise zu Einreise und Fähren in der Landesinfo. */
+function PetsPane(p: Props & { bundle: TripBundle }) {
+  const b = p.bundle;
+  const pets = tripPets(b.trip);
+  const implicit = pets.length === 1 && pets[0]!.implicit;
+  const [draft, setDraft] = useState<PetValues | null>(null);
+  const edit = (x: Pet) => setDraft({ id: x.id, species: x.species, name: x.name, breed: x.breed ?? "", weightKg: str(x.weightKg) });
+  return (
+    <>
+      <p className="field-hint">Art, Rasse und Gewicht entscheiden über Einreiseregeln (z. B. verbotene Hundetypen, Kategorie-Hunde in Frankreich) und Fährbedingungen. Die Landesinfo zeigt passende Hinweise und Aufgaben.</p>
+      {implicit && <p className="field-hint"><b>Bisher steht nur „mit Hund“ am Fahrzeug.</b> Trag den Hund mit Rasse und Gewicht ein, dann passen die Hinweise genauer.</p>}
+      {!implicit && pets.length === 0 && <p className="empty">Keine Haustiere auf dieser Reise.</p>}
+      {!implicit && pets.length > 0 && (
+        <ul className="list pet-list">
+          {pets.map((x) => (
+            <li key={x.id} className={draft?.id === x.id ? "current" : ""} onClick={() => p.canEdit && edit(x)}>
+              <span className="pin" style={{ background: "var(--sea)" }}><Icon name={x.species === "hund" ? "dog" : "cat"} size={13} color="#fff" /></span>
+              <div className="grow">
+                <div className="title">{x.name}</div>
+                <div className="meta">{x.species === "hund" ? "Hund" : "Katze"}{x.breed ? ` · ${x.breed}` : ""}{x.weightKg ? ` · ${de(x.weightKg)} kg` : ""}</div>
+              </div>
+              {p.canEdit && <button className="btn ghost small">Bearbeiten</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.canEdit && !draft && (
+        <div className="row wrap">
+          <button className="btn small" onClick={() => setDraft({ species: "hund", name: "", breed: "", weightKg: "" })}>+ Hund</button>
+          <button className="btn ghost small" onClick={() => setDraft({ species: "katze", name: "", breed: "", weightKg: "" })}>+ Katze</button>
+        </div>
+      )}
+      {draft && <PetForm {...p} v={draft} onChange={setDraft} onDone={() => setDraft(null)} />}
+    </>
+  );
+}
+
+function PetForm(p: Props & { bundle: TripBundle; v: PetValues; onChange: (v: PetValues) => void; onDone: () => void }) {
+  const { v } = p;
+  const set = (x: Partial<PetValues>) => p.onChange({ ...v, ...x });
+  const [err, setErr] = useState<string>();
+  const [confirm, setConfirm] = useState(false);
+  async function save() {
+    let c: Change;
+    try {
+      c = putPet(p.bundle, JSON.parse(JSON.stringify({
+        ...(v.id ? { id: v.id } : {}), species: v.species, name: v.name, breed: v.breed, weightKg: num("das Gewicht", v.weightKg, false),
+      })), p.by);
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); return; }
+    setErr(undefined);
+    if (await p.onCommit([c])) p.onDone();
+  }
+  async function del() {
+    if (!v.id) return;
+    try { if (await p.onCommit([deletePet(p.bundle, v.id, p.by)])) p.onDone(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+  }
+  return (
+    <form className="card editor" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <div className="card-kicker">{v.id ? "Haustier bearbeiten" : "Neues Haustier"}</div>
+      <Field label="Art"><Choice value={v.species} options={SPECIES} onChange={(species) => set({ species })} /></Field>
+      <Field label="Name"><Text value={v.name} onChange={(name) => set({ name })} placeholder="z. B. Bello" autoFocus={!v.id} /></Field>
+      <div className="row">
+        <Field label="Rasse" hint="auch Mischung, z. B. „Labrador-Mix“"><Text value={v.breed} onChange={(breed) => set({ breed })} placeholder="–" /></Field>
+        <Field label="Gewicht (kg)"><Text value={v.weightKg} onChange={(weightKg) => set({ weightKg })} inputMode="decimal" placeholder="–" /></Field>
+      </div>
+      {err && <div className="form-error">{err}</div>}
+      <div className="form-actions">
+        <button type="submit" className="btn" disabled={p.busy}>{p.busy ? "Speichert …" : "Speichern"}</button>
+        <button type="button" className="btn ghost" onClick={p.onDone} disabled={p.busy}>Abbrechen</button>
+        <span className="spacer" />
+        {v.id && (confirm
+          ? <button type="button" className="btn danger" onClick={del} disabled={p.busy}>Wirklich löschen?</button>
+          : <button type="button" className="btn ghost danger-text" onClick={() => setConfirm(true)}>Löschen</button>)}
+      </div>
     </form>
   );
 }

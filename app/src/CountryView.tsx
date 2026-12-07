@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
-  ADVISORY_LABEL, COUNTRIES, TOPIC_LABEL, TOPIC_MONTHS, noteScope, noteStatus, notesFor, noteTaskId, worstStatus,
-  type Advisory, type Country, type CountryNote, type NoteFilter, type NoteStatus,
+  ADVISORY_LABEL, COUNTRIES, TOPIC_LABEL, TOPIC_MONTHS, noteScope, noteStatus, notesFor, noteTaskId, petHits, worstStatus,
+  type Advisory, type Country, type CountryNote, type NoteFilter, type NoteStatus, type PetInfo,
   type TaskItem, type TripBundle, type TripCountry, type TripTask,
 } from "@trippa/shared/browser";
 import { useCountryList, type AdvisoryState } from "./countries";
@@ -21,7 +21,7 @@ export interface Props {
   /** Ableitung der Länder läuft noch. */
   deriving: boolean;
   advisories: AdvisoryState;
-  /** Filter aus der Reise (Fahrzeug, Hund, Reisezeit). */
+  /** Filter aus der Reise (Fahrzeug, Haustiere, Reisezeit). */
   tripFilter?: NoteFilter;
   country: string | null;
   onCountry: (id: string) => void;
@@ -145,7 +145,7 @@ export function CountryView(p: Props) {
             {p.tripFilter && (
               <label className="filter-toggle">
                 <input type="checkbox" checked={useFilter} onChange={(e) => setUseFilter(e.target.checked)} />
-                Nur Hinweise, die zu dieser Reise passen (Fahrzeug, Hund, Reisezeit)
+                Nur Hinweise, die zu dieser Reise passen (Fahrzeug, Haustiere, Reisezeit)
               </label>
             )}
             {notes.length > 0 && (
@@ -164,7 +164,7 @@ export function CountryView(p: Props) {
               <section key={topic} className="topic">
                 <h3>{TOPIC_LABEL[topic as keyof typeof TOPIC_LABEL]}</h3>
                 {ns.map((n) => (
-                  <NoteCard key={n.id} n={n} country={country} tasks={p.tasks}
+                  <NoteCard key={n.id} n={n} country={country} tasks={p.tasks} pets={p.tripFilter?.pets}
                     open={!collapsed.has(n.id)} onToggle={() => toggle(n.id)} />
                 ))}
               </section>
@@ -199,11 +199,12 @@ function AdvisoryCard({ a }: { a: Advisory }) {
  * Infokarte eines Hinweises. Die Kopfzeile bleibt auch eingeklappt sichtbar und trägt alles, was man
  * auf einen Blick braucht: Ampel, Titel, Gültigkeitsbereich und den Stand der Aufgabe.
  */
-function NoteCard({ n, country, open, onToggle, tasks }: {
-  n: CountryNote; country: Country; open: boolean; onToggle: () => void; tasks?: TaskApi;
+function NoteCard({ n, country, open, onToggle, tasks, pets }: {
+  n: CountryNote; country: Country; open: boolean; onToggle: () => void; tasks?: TaskApi; pets?: PetInfo[];
 }) {
   const status = noteStatus(n);
   const scope = noteScope(n, country.regions);
+  const hits = petHits(n, pets);
   const item = n.todo ? tasks?.byId.get(noteTaskId(n.id)) : undefined;
   const ts = item?.task.status;
   const cls = ["cnote", open && "open", scope.length > 0 && "scoped", n.todo && "has-todo", ts && ts !== "offen" && "task-done"].filter(Boolean).join(" ");
@@ -215,6 +216,7 @@ function NoteCard({ n, country, open, onToggle, tasks }: {
         <span className="cnote-title">
           <b>{n.title}</b>
           {scope.map((s) => <span key={s} className="scope-badge">{s}</span>)}
+          {hits.map((x) => <span key={x.name} className="pet-badge" title={`Rasse laut Reise: ${x.breed}`}>betrifft evtl. {x.name}</span>)}
           {n.todo && (
             <span className={`todo-badge${ts === "erledigt" ? " done" : ts === "entfaellt" ? " skipped" : ""}`}>
               {ts === "erledigt" ? "✓ erledigt" : ts === "entfaellt" ? "entfällt" : "Aufgabe"}
@@ -225,7 +227,12 @@ function NoteCard({ n, country, open, onToggle, tasks }: {
       </button>
       {open && (
         <div className="cnote-body">
-          {scope.length > 0 && <div className="scope-banner">Gilt {scope.join(", ")}, nicht überall.</div>}
+          {hits.length > 0 && (
+            <div className="pet-hit">
+              {hits.map((x) => `${x.name} (${x.breed})`).join(", ")}: Die eingetragene Rasse passt zu diesem Hinweis. Ob das Tier
+              betroffen ist, entscheidet die Behörde, oft nach Aussehen. Vor der Reise klären.
+            </div>
+          )}
           <div>{n.text}</div>
           {n.todo && (
             <div className="todo-row">
