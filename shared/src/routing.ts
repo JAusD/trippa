@@ -1,4 +1,5 @@
-import type { Stage, StageRoute, TripBundle, Vehicle } from "./schema.js";
+import { DEFAULT_ROUTE_PREFS, type RoutePrefs, type Stage, type StageRoute, type Trip, type TripBundle, type Vehicle, type VehicleProfile } from "./schema.js";
+import { normalizeTrip } from "./store.js";
 
 /**
  * Routing für Wohnmobile: echte Straßenrouten unter Beachtung von Höhe, Länge, Breite und Gewicht.
@@ -74,6 +75,60 @@ export function routeVariants(v: Vehicle, providers: readonly RouteProviderId[] 
   return providers.flatMap((provider) => (NO_DIMENSIONS.includes(provider) ? [0] : routeWeights(v)).map((weightT) => ({ provider, weightT })));
 }
 
+// ---------- Fahrzeugprofile ----------
+
+/** Standardprofil der Reise (auch für alte Reisen mit nur `vehicle`). */
+export function defaultVehicle(trip: Trip): VehicleProfile {
+  const t = normalizeTrip(trip);
+  return t.vehicles.find((v) => v.id === t.defaultVehicleId) ?? t.vehicles[0]!;
+}
+
+/** Fahrzeugprofil einer Etappe: eigene Wahl, sonst das Standardprofil der Reise. */
+export function stageVehicle(b: TripBundle, st: Pick<Stage, "vehicleId">): VehicleProfile {
+  const t = normalizeTrip(b.trip);
+  return (st.vehicleId ? t.vehicles.find((v) => v.id === st.vehicleId) : undefined) ?? defaultVehicle(t);
+}
+
+/** Varianten (Anbieter × Gewicht) einer Etappe, aus ihrem Fahrzeugprofil. */
+export function stageVariants(b: TripBundle, st: Pick<Stage, "vehicleId">, providers: readonly RouteProviderId[] = ROUTE_PROVIDERS): RouteVariant[] {
+  return routeVariants(stageVehicle(b, st), providers);
+}
+
+/**
+ * Alle Varianten der Reise: Vereinigung über die Profile, die Etappen nutzen (mindestens das Standardprofil).
+ * Mit nur einem Profil sind das genau dessen Varianten. `light` = Leichtgewicht mindestens eines Profils (für die Chips; je Etappe entscheidet ihr Profil).
+ */
+export function tripVariants(b: TripBundle, providers: readonly RouteProviderId[] = ROUTE_PROVIDERS): (RouteVariant & { light: boolean })[] {
+  const used = new Map<string, VehicleProfile>();
+  const def = defaultVehicle(b.trip);
+  used.set(def.id, def);
+  for (const st of b.stages) { const v = stageVehicle(b, st); used.set(v.id, v); }
+  const seen = new Map<string, RouteVariant & { light: boolean }>();
+  for (const v of used.values()) for (const rv of routeVariants(v, providers)) {
+    const k = variantKey(rv);
+    const light = rv.weightT > 0 && rv.weightT < v.weightT;
+    seen.set(k, { ...rv, light: light || !!seen.get(k)?.light });
+  }
+  const order = (p: RouteProviderId) => providers.indexOf(p);
+  return [...seen.values()].sort((a, c) => order(a.provider) - order(c.provider) || c.weightT - a.weightT);
+}
+
+/** Sind die Routing-Wünsche alle auf Standard? */
+export const prefsAreDefault = (p?: Partial<RoutePrefs>) =>
+  !p || (Object.keys(DEFAULT_ROUTE_PREFS) as (keyof RoutePrefs)[]).every((k) => (p[k] ?? DEFAULT_ROUTE_PREFS[k]) === DEFAULT_ROUTE_PREFS[k]);
+
+/** Kurzer Text zu den Wünschen, z. B. „Autobahn bevorzugen · Pisten nutzen“. */
+export function prefsText(p?: Partial<RoutePrefs>): string {
+  const q = { ...DEFAULT_ROUTE_PREFS, ...(p ?? {}) };
+  const out: string[] = [];
+  if (q.highways !== "normal") out.push(`Autobahn ${q.highways}`);
+  if (q.unpaved === "meiden") out.push("unbefestigte Wege meiden");
+  if (q.unpaved === "nutzen") out.push("auch Pisten/Offroad");
+  if (q.avoidTolls) out.push("Maut meiden");
+  if (q.avoidFerries) out.push("Fähren meiden");
+  return out.join(" · ");
+}
+
 /**
  * Punkte einer Etappe: Start ist der Nachtplatz des Vortags (sonst der erste Wegpunkt), dann die
  * eingeplanten Sehenswürdigkeiten in ihrer Reihenfolge, Ziel ist der eigene Nachtplatz (sonst der letzte Wegpunkt).
@@ -98,10 +153,18 @@ export function routePoints(b: TripBundle, st: Stage): RoutePoint[] {
   return out.filter((p, i) => i === 0 || Math.abs(p.lat - out[i - 1]!.lat) > 1e-5 || Math.abs(p.lon - out[i - 1]!.lon) > 1e-5);
 }
 
-/** Fingerabdruck aus Punkten, Fahrzeugmaßen und Gewicht (FNV-1a, hex). */
-export function routeFingerprint(points: RoutePoint[], v: Vehicle, weightT: number): string {
+/** Fahrzeug fürs Routing: Maße, optional mit Routing-Wünschen (Profil). */
+export type RouteVehicle = Vehicle & { prefs?: Partial<RoutePrefs> };
+
+/**
+ * Fingerabdruck aus Punkten, Fahrzeugmaßen, Gewicht und Routing-Wünschen (FNV-1a, hex).
+ * Wünsche zählen nur, wenn sie vom Standard abweichen; so bleiben Routen von vor den Profilen aktuell.
+ */
+export function routeFingerprint(points: RoutePoint[], v: RouteVehicle, weightT: number): string {
   const dims = vehicleDims(v);
-  const s = JSON.stringify([points.map((p) => [p.lat.toFixed(5), p.lon.toFixed(5)]), dims.heightM, dims.lengthM, dims.widthM ?? 0, weightT]);
+  const parts: unknown[] = [points.map((p) => [p.lat.toFixed(5), p.lon.toFixed(5)]), dims.heightM, dims.lengthM, dims.widthM ?? 0, weightT];
+  if (!prefsAreDefault(v.prefs)) { const q = { ...DEFAULT_ROUTE_PREFS, ...v.prefs }; parts.push([q.highways, q.unpaved, q.avoidTolls, q.avoidFerries]); }
+  const s = JSON.stringify(parts);
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
   return h.toString(16).padStart(8, "0");
@@ -114,18 +177,18 @@ export function vehicleDims(v: Vehicle) {
 
 /** Ist eine gespeicherte oder zwischengespeicherte Route noch aktuell? */
 export function isStale(b: TripBundle, st: Stage, r: { fingerprint: string; weightT: number }): boolean {
-  return routeFingerprint(routePoints(b, st), b.trip.vehicle, r.weightT) !== r.fingerprint;
+  return routeFingerprint(routePoints(b, st), stageVehicle(b, st), r.weightT) !== r.fingerprint;
 }
 
 /** Berechnet eine Route. Wirft mit einer deutschen Fehlermeldung, wenn der Anbieter keine Route liefert. */
 export async function computeRoute(o: {
-  provider: RouteProviderId; points: RoutePoint[]; vehicle: Vehicle; weightT: number; keys: RouteKeys; fetch?: Fetch; now?: () => Date;
+  provider: RouteProviderId; points: RoutePoint[]; vehicle: RouteVehicle; weightT: number; keys: RouteKeys; fetch?: Fetch; now?: () => Date;
 }): Promise<RouteResult> {
   if (o.points.length < 2) throw new Error("Für eine Route braucht die Etappe mindestens Start und Ziel (Nachtplätze oder Wegpunkte).");
   const f: Fetch = o.fetch ?? ((u, i) => fetch(u, i));
   const r = o.provider === "stadia" ? await stadia(o.points, o.vehicle, o.weightT, o.keys.stadia, f)
     : o.provider === "here" ? await here(o.points, o.vehicle, o.weightT, o.keys.here, f)
-    : await google(o.points, o.keys.google, f);
+    : await google(o.points, o.vehicle, o.keys.google, f);
   return {
     provider: o.provider, weightT: o.weightT, ...r,
     km: Math.round(r.km * 10) / 10, minutes: Math.round(r.minutes),
@@ -137,7 +200,7 @@ export async function computeRoute(o: {
 
 type Raw = { coords: [number, number][]; km: number; minutes: number; warnings: string[]; legs: RouteLeg[] };
 
-async function stadia(points: RoutePoint[], v: Vehicle, weightT: number, key: string | undefined, f: Fetch): Promise<Raw> {
+async function stadia(points: RoutePoint[], v: RouteVehicle, weightT: number, key: string | undefined, f: Fetch): Promise<Raw> {
   const d = vehicleDims(v);
   const body = {
     locations: points.map((p) => ({ lat: p.lat, lon: p.lon, type: "break" })),
@@ -146,6 +209,7 @@ async function stadia(points: RoutePoint[], v: Vehicle, weightT: number, key: st
       truck: {
         height: d.heightM, length: d.lengthM, weight: weightT, ...(d.widthM ? { width: d.widthM } : {}),
         hgv_no_access_penalty: hgvNoPenalty(weightT),
+        ...valhallaPrefs(v.prefs),
       },
     },
     units: "kilometers",
@@ -169,7 +233,7 @@ async function stadia(points: RoutePoint[], v: Vehicle, weightT: number, key: st
   return { coords, km: trip.summary.length, minutes: trip.summary.time / 60, warnings, legs };
 }
 
-async function here(points: RoutePoint[], v: Vehicle, weightT: number, key: string | undefined, f: Fetch): Promise<Raw> {
+async function here(points: RoutePoint[], v: RouteVehicle, weightT: number, key: string | undefined, f: Fetch): Promise<Raw> {
   if (!key) throw new Error("HERE: kein API-Schlüssel hinterlegt (App: VITE_HERE_KEY, MCP: TRIPPA_HERE_KEY).");
   const d = vehicleDims(v);
   const ll = (p: RoutePoint) => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
@@ -185,6 +249,8 @@ async function here(points: RoutePoint[], v: Vehicle, weightT: number, key: stri
   q.set("vehicle[length]", String(Math.round(d.lengthM * 100)));
   if (d.widthM) q.set("vehicle[width]", String(Math.round(d.widthM * 100)));
   q.set("vehicle[grossWeight]", String(Math.round(weightT * 1000)));
+  const avoid = hereAvoid(v.prefs);
+  if (avoid.length) q.set("avoid[features]", avoid.join(","));
   q.set("apiKey", key);
   const res = await f(`https://router.hereapi.com/v8/routes?${q.toString()}`);
   if (!res.ok) throw new Error(`HERE: ${res.status} ${await errText(res)}`);
@@ -210,12 +276,13 @@ async function here(points: RoutePoint[], v: Vehicle, weightT: number, key: stri
 }
 
 /** Google Routes API: Pkw-Route ohne Fahrzeugmaße (nur zum Vergleich). */
-async function google(points: RoutePoint[], key: string | undefined, f: Fetch): Promise<Raw> {
+async function google(points: RoutePoint[], v: RouteVehicle, key: string | undefined, f: Fetch): Promise<Raw> {
   if (!key) throw new Error("Google: kein API-Schlüssel hinterlegt (App: VITE_GOOGLE_MAPS_KEY mit freigeschalteter Routes API, MCP: TRIPPA_GOOGLE_KEY).");
   const ll = (p: RoutePoint) => ({ location: { latLng: { latitude: p.lat, longitude: p.lon } } });
   const body = {
     origin: ll(points[0]!), destination: ll(points.at(-1)!), intermediates: points.slice(1, -1).map(ll),
     travelMode: "DRIVE", routingPreference: "TRAFFIC_UNAWARE", languageCode: "de-DE", units: "METRIC",
+    ...(googleModifiers(v.prefs) ? { routeModifiers: googleModifiers(v.prefs) } : {}),
   };
   const res = await f("https://routes.googleapis.com/directions/v2:computeRoutes", {
     method: "POST",
@@ -236,6 +303,45 @@ async function google(points: RoutePoint[], key: string | undefined, f: Fetch): 
     warnings: route.warnings ?? [],
     legs: (route.legs ?? []).map((l: { distanceMeters?: number; duration?: string }) => ({ km: (l.distanceMeters ?? 0) / 1000, minutes: sec(l.duration) / 60 })),
   };
+}
+
+// ---------- Routing-Wünsche je Anbieter ----------
+
+/**
+ * Valhalla (Stadia): use_highways/use_tolls/use_ferry 0…1 (0,5 = keine Vorgabe), exclude_unpaved schließt
+ * unbefestigte Wege aus, use_tracks erlaubt Feld- und Waldwege. Standardwünsche ergeben keine Optionen.
+ */
+export function valhallaPrefs(p?: Partial<RoutePrefs>): Record<string, number | boolean> {
+  const q = { ...DEFAULT_ROUTE_PREFS, ...(p ?? {}) };
+  const o: Record<string, number | boolean> = {};
+  if (q.highways === "bevorzugen") o.use_highways = 1;
+  if (q.highways === "meiden") o.use_highways = 0.1;
+  if (q.unpaved === "meiden") o.exclude_unpaved = true;
+  if (q.unpaved === "nutzen") o.use_tracks = 1;
+  if (q.avoidTolls) o.use_tolls = 0;
+  if (q.avoidFerries) o.use_ferry = 0;
+  return o;
+}
+
+/** HERE v8 kennt nur „meiden“ (avoid[features]); „bevorzugen“ und „nutzen“ haben dort keine Entsprechung. */
+export function hereAvoid(p?: Partial<RoutePrefs>): string[] {
+  const q = { ...DEFAULT_ROUTE_PREFS, ...(p ?? {}) };
+  return [
+    ...(q.highways === "meiden" ? ["controlledAccessHighway"] : []),
+    ...(q.unpaved === "meiden" ? ["dirtRoad"] : []),
+    ...(q.avoidTolls ? ["tollRoad"] : []),
+    ...(q.avoidFerries ? ["ferry"] : []),
+  ];
+}
+
+/** Google Routes: routeModifiers zum Meiden. */
+export function googleModifiers(p?: Partial<RoutePrefs>): Record<string, boolean> | undefined {
+  const q = { ...DEFAULT_ROUTE_PREFS, ...(p ?? {}) };
+  const m: Record<string, boolean> = {};
+  if (q.highways === "meiden") m.avoidHighways = true;
+  if (q.avoidTolls) m.avoidTolls = true;
+  if (q.avoidFerries) m.avoidFerries = true;
+  return Object.keys(m).length ? m : undefined;
 }
 
 async function errText(res: { text(): Promise<string> }): Promise<string> {

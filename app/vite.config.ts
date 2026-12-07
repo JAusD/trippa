@@ -4,7 +4,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { userInfo } from "node:os";
 import type { IncomingMessage } from "node:http";
-import { FileStore, ITEM_KINDS, ITEM_SCHEMAS, type ItemKind } from "@trippa/shared";
+import { FileStore, ITEM_KINDS, ITEM_SCHEMAS, Trip, type ItemKind } from "@trippa/shared";
 
 /**
  * Lokaler Modus ohne Firebase: liefert die JSON-Dateien aus TRIPPA_DATA_DIR (Standard ../data)
@@ -26,6 +26,25 @@ function localData(): Plugin {
         try {
           const id = (req.url ?? "/").replace(/^\/+|\/+$/g, "");
           res.setHeader("Content-Type", "application/json; charset=utf-8");
+          // Reisedokument: PUT /api/trips/<id> (anlegen oder ändern), DELETE /api/trips/<id> (mit allem löschen)
+          if ((req.method === "PUT" || req.method === "DELETE") && /^[a-z0-9-]+$/.test(id)) {
+            try {
+              if (req.method === "DELETE") {
+                const ok = await serial(() => store.deleteTrip(id));
+                res.statusCode = ok ? 200 : 404;
+                res.end("{}");
+              } else {
+                const body = JSON.parse(await readBody(req));
+                const trip = Trip.parse({ ...body, id, updatedAt: new Date().toISOString(), updatedBy: actor });
+                await serial(() => store.putTrip(trip));
+                res.end(JSON.stringify(trip));
+              }
+            } catch (e) {
+              res.statusCode = 422;
+              res.end(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }));
+            }
+            return;
+          }
           if (req.method === "PUT" || req.method === "DELETE") {
             const [tid, kind, itemId] = id.split("/");
             if (!tid || !itemId || !ITEM_KINDS.includes(kind as ItemKind) || !/^[a-z0-9-]+$/.test(tid + itemId)) {

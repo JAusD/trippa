@@ -1,7 +1,7 @@
 import { applicationDefault, cert, getApps, initializeApp, type App } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { readFileSync } from "node:fs";
-import { normalizeBundle, type Store } from "./store.js";
+import { normalizeBundle, normalizeTrip, type Store } from "./store.js";
 import { ITEM_KINDS, type ItemKind, type ItemOf, type Stage, type Trip, type TripBundle } from "./schema.js";
 
 /**
@@ -32,7 +32,7 @@ export class FirestoreStore implements Store {
 
   async listTrips(): Promise<Trip[]> {
     const snap = await this.db.collection("trips").get();
-    return snap.docs.map((d) => d.data() as Trip).sort((a, b) => a.startDate.localeCompare(b.startDate));
+    return snap.docs.map((d) => normalizeTrip(d.data() as Trip)).sort((a, b) => a.startDate.localeCompare(b.startDate));
   }
 
   async getTrip(tripId: string): Promise<TripBundle | null> {
@@ -52,6 +52,21 @@ export class FirestoreStore implements Store {
 
   async putTrip(trip: Trip) {
     await this.db.collection("trips").doc(trip.id).set(strip(trip));
+  }
+
+  async deleteTrip(tripId: string) {
+    const ref = this.db.collection("trips").doc(tripId);
+    if (!(await ref.get()).exists) return false;
+    for (const k of ITEM_KINDS) {
+      const docs = (await ref.collection(k).get()).docs;
+      for (let i = 0; i < docs.length; i += 400) {
+        const batch = this.db.batch();
+        for (const d of docs.slice(i, i + 400)) batch.delete(d.ref);
+        await batch.commit();
+      }
+    }
+    await ref.delete();
+    return true;
   }
 
   async putItem<K extends ItemKind>(tripId: string, kind: K, item: ItemOf<K>) {

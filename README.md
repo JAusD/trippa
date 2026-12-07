@@ -90,8 +90,23 @@ Zusammen mit dem [park4night-MCP](https://github.com/JAusD/park4night-mcp) kann 
 | `add_stay`, `update_stay` | Übernachtungsplätze anlegen und ändern |
 | `set_stage`, `update_stage`, `plan_on_stage` | Etappen pflegen, POIs und Nachtplatz zuordnen |
 | `delete_item` | Eintrag löschen, Verweise werden mit entfernt |
-| `create_trip`, `update_trip` | Reise anlegen, Fahrzeug, Mitglieder, Kategorien ändern |
+| `create_trip`, `update_trip` | Reise anlegen (auch mit Vorlage `copyFrom`), Fahrzeugprofile, Mitglieder, Kategorien ändern |
 | `export_kml` | KML für Google My Maps |
+
+## Reisen und Fahrzeugprofile
+
+In der App öffnet **Reisen & Fahrzeuge** (Titelleiste) einen Dialog: Reisen anlegen (wahlweise mit Fahrzeugen, Kategorien und Mitgliedern der offenen Reise), wechseln, umbenennen und löschen.
+
+Jede Reise hat eine Liste von Fahrzeugprofilen (`trip.vehicles`): Maße, Gewichte und Routing-Wünsche, z. B. „WoMo groß, Autobahn bevorzugen“ oder „4x4 klein, auch Offroad“. Eines ist Standard; jede Etappe kann ein anderes wählen (`stage.vehicleId`). Das Routing nutzt das Profil der Etappe:
+
+| Wunsch | Stadia (Valhalla) | HERE | Google |
+| --- | --- | --- | --- |
+| Autobahn bevorzugen / meiden | `use_highways` 1 / 0,1 | – / `controlledAccessHighway` meiden | – / `avoidHighways` |
+| Unbefestigte Wege meiden / auch Offroad | `exclude_unpaved` / `use_tracks` 1 | `dirtRoad` meiden / – | – |
+| Maut meiden | `use_tolls` 0 | `tollRoad` | `avoidTolls` |
+| Fähren meiden | `use_ferry` 0 | `ferry` | `avoidFerries` |
+
+Alte Reisen mit nur `vehicle` laufen ohne Migration weiter: Beim Lesen entsteht daraus das Profil „standard“, bereits berechnete Routen bleiben aktuell. Die App schreibt `vehicle` weiter als Kopie des Standardprofils, damit ältere Versionen nicht abstürzen.
 
 ## Park4Night-Daten
 

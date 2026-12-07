@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { normalizeBundle, type Store } from "./store.js";
 import type { ItemKind, ItemOf, Trip, TripBundle } from "./schema.js";
@@ -51,6 +51,16 @@ export class FileStore implements Store {
     const b = (await this.read(trip.id)) ?? { trip, stages: [], stays: [], pois: [] };
     b.trip = trip;
     await this.write(b);
+  }
+
+  async deleteTrip(tripId: string) {
+    try {
+      await unlink(this.file(tripId));
+      return true;
+    } catch (e: any) {
+      if (e.code === "ENOENT") return false;
+      throw e;
+    }
   }
 
   async putItem<K extends ItemKind>(tripId: string, kind: K, item: ItemOf<K>) {

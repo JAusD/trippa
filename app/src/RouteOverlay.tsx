@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PROVIDER_INFO, fmtDriveTime, routePoints, type TripBundle } from "@trippa/shared/browser";
+import { PROVIDER_INFO, defaultVehicle, fmtDriveTime, prefsText, routePoints, stageVehicle, type TripBundle } from "@trippa/shared/browser";
 import { useDraggable } from "./drag";
 import { providerReady, type RoutesState } from "./routes";
 import { PinchList, PinchPanel } from "./PinchPanel";
@@ -71,7 +71,12 @@ function RouteControls({ bundle, routes: r, selectedDay, canSave }: Props) {
   const detail = rows.find((x) => x.style.key === detailKey && x.result) ?? rows.find((x) => r.shown.has(x.style.key) && x.result);
   const labels = st ? routePoints(bundle, st).map((p) => p.label) : [];
   const toggle = (k: string) => { const n = new Set(r.shown); n.has(k) ? n.delete(k) : n.add(k); r.setShown(n); };
-  const v = bundle.trip.vehicle;
+  const v = st ? stageVehicle(bundle, st) : defaultVehicle(bundle.trip);
+  const multi = bundle.trip.vehicles.length > 1;
+  const pref = prefsText(v.prefs);
+  // Leichtgewicht dieses Profils (gestrichelt)
+  const dashed = (st ? rows.map((x) => x.style) : r.styles).filter((s) => s.dashed).map((s) => s.weightT);
+  const lightT = dashed.length ? Math.min(...dashed) : NaN;
 
   return (
         <div className="route-controls">
@@ -95,8 +100,9 @@ function RouteControls({ bundle, routes: r, selectedDay, canSave }: Props) {
             </button>
           </div>
           <p className="route-hint">
-            {de(v.heightM)} m hoch · {de(Math.max(v.lengthM, v.lengthWithRackM ?? 0))} m lang{v.widthM ? ` · ${de(v.widthM)} m breit` : ""}.
-            Gestrichelt: mit {de(Math.min(...r.styles.filter((s) => s.weightT).map((s) => s.weightT)))} t gerechnet. Google rechnet als Pkw ohne Maße.
+            {(multi || pref) && <><b>{v.name}</b>{st ? "" : " (Standard)"}: </>}
+            {de(v.heightM)} m hoch · {de(Math.max(v.lengthM, v.lengthWithRackM ?? 0))} m lang{v.widthM ? ` · ${de(v.widthM)} m breit` : ""}{pref ? ` · ${pref}` : ""}.
+            {Number.isFinite(lightT) && <> Gestrichelt: mit {de(lightT)} t gerechnet.</>} Google rechnet als Pkw ohne Maße.
             {r.showDiffs && " Orange markiert: Abschnitte, die nur die leichte Route nimmt."}
           </p>
 

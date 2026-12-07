@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useDraggable } from "./drag";
-import type { TripBundle } from "@trippa/shared/browser";
+import { defaultVehicle, type TripBundle } from "@trippa/shared/browser";
 import { Icon } from "./icons";
 import { AMENITIES, PRIOS, initialPoiFilter, initialStayFilter, toggleExclusive, type PoiFilter, type StayFilter, type Tab } from "./model";
 
@@ -126,7 +126,7 @@ function StayFilters({ bundle, stayFilter: f, onStayFilter: set }: Props) {
       </div>
       <div className="chips">
         <Chip on={f.dogsOnly} icon="dog" onClick={() => set({ ...f, dogsOnly: !f.dogsOnly })}>Hund erlaubt</Chip>
-        <Chip on={f.fitsOnly} onClick={() => set({ ...f, fitsOnly: !f.fitsOnly })} title="ohne Größenhinweis">passt ({bundle.trip.vehicle.lengthM.toLocaleString("de-DE")} m)</Chip>
+        <Chip on={f.fitsOnly} onClick={() => set({ ...f, fitsOnly: !f.fitsOnly })} title="ohne Größenhinweis">passt ({defaultVehicle(bundle.trip).lengthM.toLocaleString("de-DE")} m)</Chip>
         <Chip on={f.hideClosed} onClick={() => set({ ...f, hideClosed: !f.hideClosed })}>ohne geschlossene</Chip>
       </div>
       <div className="chips">

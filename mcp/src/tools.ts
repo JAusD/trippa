@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  AMENITY_ICONS, DEFAULT_POI_CATEGORIES, DEFAULT_STAY_TYPES, DogPolicy, Poi, Priority, Stage, Stay, Trip, Vehicle,
+  AMENITY_ICONS, DogPolicy, Poi, Priority, Stage, Stay, Trip, Vehicle, VehicleProfile, defaultVehicle, newTrip, prefsText, stageVehicle, tripWith,
   NO_DIMENSIONS, PROVIDER_INFO, PinchCause, answerPinchCheck, googleMapsLink, osmLink, ROUTE_PROVIDERS, applyPatch, computeRoute, distanceKm, isStale, routePoints, routeWeights, slugify, storeRoute, toKml,
   type ItemKind, type RouteKeys, type RouteProviderId, type Store, type TripBundle,
 } from "@trippa/shared";
@@ -99,12 +99,13 @@ export const TOOLS = [
       const poi = new Map(b.pois.map((p) => [p.id, p]));
       const stay = new Map(b.stays.map((s) => [s.id, s]));
       return {
-        trip: { id: b.trip.id, name: b.trip.name, startDate: b.trip.startDate, endDate: b.trip.endDate, vehicle: b.trip.vehicle, note: b.trip.note },
+        trip: { id: b.trip.id, name: b.trip.name, startDate: b.trip.startDate, endDate: b.trip.endDate, note: b.trip.note },
+        vehicles: b.trip.vehicles.map((v) => ({ ...v, default: v.id === defaultVehicle(b.trip).id || undefined, prefsText: prefsText(v.prefs) || undefined })),
         poiCategories: b.trip.poiCategories.map((c) => c.key),
         stayTypes: b.trip.stayTypes.map((c) => c.key),
         counts: { stages: b.stages.length, pois: b.pois.length, stays: b.stays.length },
         stages: b.stages.map((s) => ({
-          day: s.day, date: s.date, title: s.title, km: s.km, driveTime: s.driveTime, optional: s.optional || undefined,
+          day: s.day, date: s.date, title: s.title, vehicleId: s.vehicleId, km: s.km, driveTime: s.driveTime, optional: s.optional || undefined,
           stay: s.stayId ? { id: s.stayId, name: stay.get(s.stayId)?.name } : null,
           pois: s.poiIds.map((pid) => ({ id: pid, name: poi.get(pid)?.name, priority: poi.get(pid)?.priority })),
           routes: s.routes.length ? s.routes.map((r) => ({ provider: r.provider, weightT: r.weightT, km: r.km, minutes: r.minutes, stale: isStale(b, s, r) || undefined })) : undefined,
@@ -236,7 +237,7 @@ export const TOOLS = [
 
   def({
     name: "update_stage", title: "Etappe ändern",
-    description: "Ändert Felder der Etappe eines Tages, z. B. Titel, km, Nachtplatz (stayId) oder die POI-Liste (poiIds). Zum Hinzufügen einzelner POIs ist plan_on_stage einfacher.",
+    description: "Ändert Felder der Etappe eines Tages, z. B. Titel, km, Nachtplatz (stayId) oder die POI-Liste (poiIds) und das Fahrzeugprofil (vehicleId aus get_trip → vehicles; unset vehicleId = Standardprofil). Zum Hinzufügen einzelner POIs ist plan_on_stage einfacher.",
     input: { tripId, day: z.number().int().positive(), patch: StageFields.omit({ day: true }).partial(), unset },
     async run(ctx, { tripId: tid, day, patch, unset: u }) {
       const b = await bundle(ctx, tid);
@@ -258,12 +259,12 @@ export const TOOLS = [
   def({
     name: "compute_route", title: "Wohnmobil-Route berechnen",
     description: "Berechnet die echte Straßenroute einer Etappe mit den Fahrzeugmaßen (Höhe, Länge, Gewicht): vom Nachtplatz des Vortags über die eingeplanten POIs (in Reihenfolge) zum Nachtplatz. " +
-      "Anbieter: stadia (OpenStreetMap, Valhalla-Lkw-Profil), here (kommerzielle Lkw-Daten) und google (nur Pkw, ohne Maße, als Vergleich). Gerechnet wird bei stadia und here mit dem zulässigen Gesamtgewicht und mit dem Leichtgewicht (Standard 3,5 t). " +
+      "Anbieter: stadia (OpenStreetMap, Valhalla-Lkw-Profil), here (kommerzielle Lkw-Daten) und google (nur Pkw, ohne Maße, als Vergleich). Fahrzeug ist das Profil der Etappe (vehicleId, sonst das Standardprofil der Reise) mit seinen Routing-Wünschen (Autobahn, unbefestigte Wege, Maut, Fähren). Gerechnet wird bei stadia und here mit dem zulässigen Gesamtgewicht und mit dem Leichtgewicht (Standard 3,5 t). " +
       "Stadia-Routen werden an der Etappe gespeichert (save=true; mit Gesamtgewicht auch km und Fahrzeit), HERE- und Google-Routen nur zurückgegeben, weil beide kein dauerhaftes Speichern erlauben. legs enthält km und Minuten je Teilstrecke.",
     input: {
       tripId, day: z.number().int().positive(),
       providers: z.array(z.enum(ROUTE_PROVIDERS)).optional().describe("Standard: alle Anbieter mit hinterlegtem Schlüssel (stadia geht auch ohne)"),
-      weightsT: z.array(z.number().positive()).optional().describe("Standard: zulässiges Gesamtgewicht und Leichtgewicht des Fahrzeugs"),
+      weightsT: z.array(z.number().positive()).optional().describe("Standard: zulässiges Gesamtgewicht und Leichtgewicht des Fahrzeugprofils der Etappe"),
       save: z.boolean().default(true),
     },
     async run(ctx, { tripId: tid, day, providers, weightsT, save }) {
@@ -273,11 +274,12 @@ export const TOOLS = [
       const keys = ctx.routeKeys ?? {};
       const prov: RouteProviderId[] = providers ?? ROUTE_PROVIDERS.filter((p) => p === "stadia" || keys[p]);
       const points = routePoints(b, st);
+      const vehicle = stageVehicle(b, st);
       const out = [];
       for (const provider of prov) {
-        for (const weightT of NO_DIMENSIONS.includes(provider) ? [0] : (weightsT ?? routeWeights(b.trip.vehicle))) {
+        for (const weightT of NO_DIMENSIONS.includes(provider) ? [0] : (weightsT ?? routeWeights(vehicle))) {
           try {
-            const r = await computeRoute({ provider, points, vehicle: b.trip.vehicle, weightT, keys, fetch: ctx.fetch });
+            const r = await computeRoute({ provider, points, vehicle, weightT, keys, fetch: ctx.fetch });
             let saved = false;
             if (save !== false && PROVIDER_INFO[provider].storable) {
               const ch = storeRoute(b, day, r, ctx.actor);
@@ -290,7 +292,7 @@ export const TOOLS = [
           }
         }
       }
-      return { day, points: points.map((p) => p.label), routes: out };
+      return { day, vehicle: { id: vehicle.id, name: vehicle.name, prefs: prefsText(vehicle.prefs) || undefined }, points: points.map((p) => p.label), routes: out };
     },
   }),
 
@@ -303,12 +305,13 @@ export const TOOLS = [
     input: { tripId, status: z.enum(["offen", "erledigt", "alle"]).default("offen") },
     async run(ctx, { tripId: tid, status }) {
       const b = await bundle(ctx, tid);
-      const v = b.trip.vehicle;
+      const v = defaultVehicle(b.trip);
       const out = [];
       for (const s of b.stages) for (const c of s.pinchChecks) {
         if ((status ?? "offen") !== "alle" && c.status !== (status ?? "offen")) continue;
         out.push({
           day: s.day, stageTitle: s.title, checkId: c.id, status: c.status,
+          vehicle: stageVehicle(b, s).id !== v.id ? (({ id, name, heightM, lengthM, widthM, weightT }) => ({ id, name, heightM, lengthM, widthM, weightT }))(stageVehicle(b, s)) : undefined,
           provider: PROVIDER_INFO[c.provider].label, lightT: c.lightT, heavyT: c.heavyT, km: c.km,
           from: c.from, mid: c.mid, to: c.to, roads: c.roads,
           osm: c.osm.map((f) => `${f.relevant ? "⚠ " : ""}${f.name ? f.name + ": " : ""}${f.reason} (${f.osm}, ${f.tag}=${f.value})`),
@@ -363,20 +366,22 @@ export const TOOLS = [
 
   def({
     name: "create_trip", title: "Reise anlegen",
-    description: "Legt eine neue, leere Reise an. Fahrzeug und Kategorien haben sinnvolle Standardwerte (Wohnmobil 7,5 m / 3 m / 4,4 t mit Hund).",
+    description: "Legt eine neue, leere Reise an. Fahrzeugprofile und Kategorien kommen aus der Vorlage (copyFrom: ID einer bestehenden Reise) oder sind Standardwerte (Wohnmobil 7,5 m / 3 m / 4,4 t mit Hund).",
     input: {
       name: z.string(), startDate: z.string(), endDate: z.string(),
-      id: z.string().optional(), vehicle: Vehicle.optional(), note: z.string().optional(),
+      id: z.string().optional(), note: z.string().optional(),
+      copyFrom: z.string().optional().describe("ID einer Reise, deren Fahrzeugprofile, Kategorien und Mitglieder übernommen werden"),
+      vehicles: z.array(VehicleProfile).optional().describe("Fahrzeugprofile; überschreibt die Vorlage"),
+      vehicle: Vehicle.optional().describe("veraltet: einzelnes Fahrzeug, wird zum Profil „standard“"),
     },
     async run(ctx, a) {
-      const id = a.id ?? slugify(a.name);
-      if (await ctx.store.getTrip(id)) throw new Error(`Reise ${id} gibt es schon.`);
-      const trip = Trip.parse({
-        id, name: a.name, startDate: a.startDate, endDate: a.endDate, note: a.note,
-        vehicle: a.vehicle ?? { lengthM: 7.5, heightM: 3.0, weightT: 4.4, lengthWithRackM: 8.0, dog: true },
-        poiCategories: DEFAULT_POI_CATEGORIES, stayTypes: DEFAULT_STAY_TYPES,
-        updatedAt: now(), updatedBy: ctx.actor,
-      });
+      const tpl = a.copyFrom ? (await bundle(ctx, a.copyFrom)).trip : undefined;
+      const all = await ctx.store.listTrips();
+      if (a.id && all.some((t) => t.id === a.id)) throw new Error(`Reise ${a.id} gibt es schon.`);
+      let trip = newTrip({ name: a.name, startDate: a.startDate, endDate: a.endDate, note: a.note }, all, ctx.actor, tpl);
+      if (a.id) trip = { ...trip, id: a.id };
+      if (a.vehicles?.length) trip = tripWith(trip, { vehicles: a.vehicles, defaultVehicleId: a.vehicles[0]!.id }, ctx.actor);
+      else if (a.vehicle && !tpl) trip = tripWith(trip, { vehicles: [{ ...a.vehicle, id: "standard", name: "Wohnmobil", prefs: { highways: "normal", unpaved: "normal", avoidTolls: false, avoidFerries: false } }], defaultVehicleId: "standard" }, ctx.actor);
       await ctx.store.putTrip(trip);
       return trip;
     },
@@ -384,11 +389,18 @@ export const TOOLS = [
 
   def({
     name: "update_trip", title: "Reise ändern",
-    description: "Ändert Reisedaten: Name, Zeitraum, Fahrzeug, Mitglieder, Standardkarte, Notiz oder die Kategorienlisten (poiCategories, stayTypes; jeweils vollständige Liste angeben).",
+    description: "Ändert Reisedaten: Name, Zeitraum, Fahrzeugprofile (vehicles: vollständige Liste mit id, name, Maßen und prefs; defaultVehicleId = Standardprofil), Mitglieder, Standardkarte, Notiz oder die Kategorienlisten (poiCategories, stayTypes; jeweils vollständige Liste angeben). " +
+      "Das Profil einer Etappe setzt update_stage mit vehicleId. prefs: highways bevorzugen|normal|meiden, unpaved meiden|normal|nutzen (Offroad), avoidTolls, avoidFerries. Das Feld vehicle ist veraltet und wird aus dem Standardprofil gesetzt.",
     input: { tripId, patch: Trip.omit(META).partial() },
     async run(ctx, { tripId: tid, patch }) {
       const b = await bundle(ctx, tid);
-      const trip = Trip.parse({ ...b.trip, ...patch, updatedAt: now(), updatedBy: ctx.actor });
+      const { vehicle: old, ...rest } = patch;
+      // altes Format: einzelnes Fahrzeug ändert die Maße des Standardprofils
+      if (old && !rest.vehicles) {
+        const def = defaultVehicle(b.trip);
+        rest.vehicles = b.trip.vehicles.map((v) => (v.id === def.id ? { ...v, ...old } : v));
+      }
+      const trip = tripWith(b.trip, rest as Partial<Trip>, ctx.actor);
       await ctx.store.putTrip(trip);
       return trip;
     },
@@ -404,7 +416,8 @@ export const TOOLS = [
   }),
 ];
 
-async function assertRefs(b: TripBundle, s: { stayId?: string | null; poiIds?: string[] | null }) {
+async function assertRefs(b: TripBundle, s: { stayId?: string | null; poiIds?: string[] | null; vehicleId?: string | null }) {
+  if (s.vehicleId && !b.trip.vehicles.some((v) => v.id === s.vehicleId)) throw new Error(`Fahrzeug ${s.vehicleId} nicht gefunden. Profile: ${b.trip.vehicles.map((v) => v.id).join(", ")}.`);
   if (s.stayId && !b.stays.some((x) => x.id === s.stayId)) throw new Error(`Platz ${s.stayId} nicht gefunden.`);
   const missing = (s.poiIds ?? []).filter((id) => !b.pois.some((p) => p.id === id));
   if (missing.length) throw new Error(`POIs nicht gefunden: ${missing.join(", ")}`);

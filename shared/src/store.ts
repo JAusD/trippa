@@ -1,5 +1,5 @@
 import {
-  ITEM_SCHEMAS, Trip, type ItemKind, type Stage, type ItemOf, type TripBundle, type Trip as TripT,
+  DEFAULT_ROUTE_PREFS, ITEM_SCHEMAS, Trip, type Vehicle, type VehicleProfile, type ItemKind, type Stage, type ItemOf, type TripBundle, type Trip as TripT,
 } from "./schema.js";
 
 /**
@@ -10,6 +10,8 @@ export interface Store {
   listTrips(): Promise<TripT[]>;
   getTrip(tripId: string): Promise<TripBundle | null>;
   putTrip(trip: TripT): Promise<void>;
+  /** Löscht die Reise mit allen Etappen, Plätzen und Sehenswürdigkeiten. */
+  deleteTrip(tripId: string): Promise<boolean>;
   putItem<K extends ItemKind>(tripId: string, kind: K, item: ItemOf<K>): Promise<void>;
   deleteItem(tripId: string, kind: ItemKind, itemId: string): Promise<boolean>;
 }
@@ -40,8 +42,27 @@ export function applyPatch<K extends ItemKind>(kind: K, current: ItemOf<K>, patc
 export function normalizeStage<T extends Partial<Stage>>(s: T): T & Pick<Stage, "routes" | "poiIds" | "waypoints" | "pinchChecks"> {
   return { ...s, routes: s.routes ?? [], poiIds: s.poiIds ?? [], waypoints: s.waypoints ?? [], pinchChecks: s.pinchChecks ?? [] };
 }
+/** Fahrzeug für Reisen, die gar keine Angabe haben (wie der Standard von create_trip). */
+export const STANDARD_VEHICLE: Vehicle = { lengthM: 7.5, heightM: 3.0, weightT: 4.4, lengthWithRackM: 8.0, dog: true };
+
+/**
+ * Ergänzt Felder, die in älteren Reisen fehlen. Vor den Fahrzeugprofilen hatte jede Reise genau ein
+ * `vehicle`; daraus wird hier das Profil „standard“. So laufen alte Daten ohne Migration weiter.
+ */
+export function normalizeTrip<T extends Partial<TripT>>(t: T): T & TripT {
+  const fix = (v: VehicleProfile): VehicleProfile => ({ ...v, prefs: { ...DEFAULT_ROUTE_PREFS, ...(v.prefs ?? {}) } });
+  const vehicles: VehicleProfile[] = t.vehicles?.length
+    ? t.vehicles.map(fix)
+    : [fix({ ...(t.vehicle ?? STANDARD_VEHICLE), id: "standard", name: "Wohnmobil" } as VehicleProfile)];
+  const defaultVehicleId = vehicles.some((v) => v.id === t.defaultVehicleId) ? t.defaultVehicleId! : vehicles[0]!.id;
+  return {
+    ...t, vehicles, defaultVehicleId,
+    members: t.members ?? [], poiCategories: t.poiCategories ?? [], stayTypes: t.stayTypes ?? [],
+  } as T & TripT;
+}
+
 export function normalizeBundle(b: TripBundle): TripBundle {
-  return { ...b, stages: b.stages.map((s) => normalizeStage(s)) };
+  return { ...b, trip: normalizeTrip(b.trip), stages: b.stages.map((s) => normalizeStage(s)), stays: b.stays ?? [], pois: b.pois ?? [] };
 }
 
 export function validateTrip(t: unknown): TripT {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import { dataMode, useTripBundle, useTrips } from "./data";
 import { login, logout, watchUser } from "./firebase";
@@ -11,7 +11,9 @@ import { InfoCard } from "./InfoCard";
 import { PROVIDERS, defaultProvider } from "./providers";
 import type { Change } from "@trippa/shared/browser";
 import { addStage, deleteChanges, draftToChanges, poiDraft, stageDraft, stayDraft, type Draft } from "./Editor";
-import { save as saveChanges } from "./write";
+import { createTrip, deleteTrip, save as saveChanges } from "./write";
+import { TripManager, type ManagerTab } from "./TripManager";
+import { defaultVehicle, prefsText, type Trip } from "@trippa/shared/browser";
 import { initialPoiFilter, initialStayFilter, poiVisible, stayVisible, type PoiFilter, type Selection, type StayFilter, type Tab } from "./model";
 
 const saved = (k: string) => localStorage.getItem(`trippa.${k}`) ?? undefined;
@@ -23,10 +25,14 @@ export function App() {
   const [authReady, setAuthReady] = useState(dataMode === "lokal");
   useEffect(() => watchUser((u) => { setUser(u); setAuthReady(true); }), []);
 
-  const { trips, error: tripsError } = useTrips(user?.email ?? null);
+  const { trips, error: tripsError, reload: reloadTrips } = useTrips(user?.email ?? null);
+  const [manager, setManager] = useState<ManagerTab | null>(null);
   const [tripId, setTripId] = useState<string | null>(saved("trip") ?? null);
+  // gerade angelegte Reise: nicht zurückspringen, bis sie in der Liste auftaucht
+  const created = useRef<string | null>(null);
   useEffect(() => {
-    if (trips.length && !trips.some((t) => t.id === tripId)) setTripId(trips[0]!.id);
+    if (created.current && trips.some((t) => t.id === created.current)) created.current = null;
+    if (trips.length && !trips.some((t) => t.id === tripId) && (!created.current || tripId !== created.current)) setTripId(trips[0]!.id);
   }, [trips, tripId]);
   useEffect(() => { if (tripId) save("trip", tripId); }, [tripId]);
 
@@ -87,6 +93,7 @@ export function App() {
     try {
       await saveChanges(tripId, changes);
       apply(changes);
+      if (changes.some((c) => c.op === "trip")) reloadTrips();
       return true;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -96,6 +103,44 @@ export function App() {
       setBusy(false);
     }
   }
+
+  async function onCreateTrip(t: Trip): Promise<boolean> {
+    setBusy(true);
+    try {
+      await createTrip(t);
+      created.current = t.id;
+      reloadTrips();
+      setTripId(t.id);
+      setManager(null);
+      return true;
+    } catch (e) {
+      setNotice(`Reise konnte nicht angelegt werden: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    } finally { setBusy(false); }
+  }
+
+  async function onDeleteTrip(id: string): Promise<boolean> {
+    setBusy(true);
+    try {
+      await deleteTrip(id);
+      const next = trips.find((t) => t.id !== id);
+      setTripId(next?.id ?? null);
+      if (!next) localStorage.removeItem("trippa.trip");
+      reloadTrips();
+      return true;
+    } catch (e) {
+      setNotice(`Reise konnte nicht gelöscht werden: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    } finally { setBusy(false); }
+  }
+
+  // Esc schließt den Dialog „Reisen & Fahrzeuge“
+  useEffect(() => {
+    if (!manager) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setManager(null); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [manager]);
 
   async function saveDraft() {
     if (!bundle || !draft) return;
@@ -152,7 +197,7 @@ export function App() {
   // Esc schließt die Ortskarte: in der Seitenleiste „zurück zur Liste“, sonst die Infokarte über der Karte.
   // Nicht beim Bearbeiten (Formular) und nicht, während ein Eingabefeld den Fokus hat.
   useEffect(() => {
-    if (!selection || picking || draft) return;
+    if (!selection || picking || draft || manager) return;
     const k = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (e.key !== "Escape" || (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
@@ -160,7 +205,7 @@ export function App() {
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [selection, picking, draft]);
+  }, [selection, picking, draft, manager]);
 
   // Esc bricht den Positionsmodus ab
   useEffect(() => {
@@ -196,10 +241,16 @@ export function App() {
 
   // Bausteine der Titelleiste; bei eingeklappter Leiste stehen sie im Filter-Overlay hinter dem Karten-Icon
   const tripSelect = trips.length > 0 && (
-    <select className="trip-select" value={tripId ?? ""} onChange={(e) => setTripId(e.target.value)} aria-label="Reise">
+    <select className="trip-select" value={tripId ?? ""} aria-label="Reise"
+      onChange={(e) => (e.target.value === "+neu" ? setManager("trips") : setTripId(e.target.value))}>
       {trips.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+      {canEdit && <option value="+neu">+ Neue Reise …</option>}
     </select>
   );
+  const manageBtn = (
+    <button className="btn ghost manage-btn" onClick={() => setManager("trips")} title="Reisen anlegen, umbenennen, löschen; Fahrzeugprofile">Reisen &amp; Fahrzeuge</button>
+  );
+  const defVeh = bundle ? defaultVehicle(bundle.trip) : null;
   const mapSelect = (
     <select className="map-select" value={providerId} aria-label="Karte"
       onChange={(e) => { setProviderId(e.target.value); save("map", e.target.value); setNotice(undefined); }}>
@@ -216,6 +267,7 @@ export function App() {
     <>
       <label className="set-row"><span>Karte</span>{mapSelect}</label>
       {tripSelect && <label className="set-row"><span>Reise</span>{tripSelect}</label>}
+      <div className="set-row"><span>Verwalten</span>{manageBtn}</div>
       <div className="set-row"><span>Daten</span>{account}</div>
       <button className="link-btn" onClick={() => setTopOpen(true)}>Titelleiste wieder einblenden</button>
     </>
@@ -228,10 +280,13 @@ export function App() {
       {showTop && <header className="topbar">
         <div className="brand">Trippa</div>
         {tripSelect}
-        {bundle && (
-          <span className="vehicle" title="Fahrzeug">
-            {de(bundle.trip.vehicle.lengthM)} m · {de(bundle.trip.vehicle.heightM)} m hoch · {de(bundle.trip.vehicle.weightT)} t{bundle.trip.vehicle.dog ? " · mit Hund" : ""}
-          </span>
+        {manageBtn}
+        {defVeh && (
+          <button className="vehicle" onClick={() => setManager("vehicles")}
+            title={`Standardfahrzeug der Reise${prefsText(defVeh.prefs) ? `: ${prefsText(defVeh.prefs)}` : ""}${bundle!.trip.vehicles.length > 1 ? ` (${bundle!.trip.vehicles.length} Profile)` : ""}. Klicken zum Bearbeiten.`}>
+            {defVeh.name}: {de(defVeh.lengthM)} m · {de(defVeh.heightM)} m hoch · {de(defVeh.weightT)} t{defVeh.dog ? " · mit Hund" : ""}
+            {bundle!.trip.vehicles.length > 1 ? ` · +${bundle!.trip.vehicles.length - 1}` : ""}
+          </button>
         )}
         <div className="spacer" />
         {mapSelect}
@@ -242,6 +297,12 @@ export function App() {
       {picking && <div className="notice pick">In die Karte klicken, um die Position zu setzen. <button className="link-btn" onClick={() => setPicking(false)}>Abbrechen</button></div>}
       {notice && <div className="notice" onClick={() => setNotice(undefined)}>{notice}</div>}
 
+      {manager && (
+        <TripManager tab={manager} onTab={setManager} trips={trips} bundle={bundle} by={by} canEdit={canEdit} busy={busy}
+          onClose={() => setManager(null)} onOpenTrip={(id) => { setTripId(id); setManager(null); }}
+          onCreate={onCreateTrip} onDelete={onDeleteTrip} onCommit={commit} />
+      )}
+
       {needsLogin ? (
         <div className="center-card">
           <h1>Trippa</h1>
@@ -251,7 +312,7 @@ export function App() {
       ) : !bundle || !sideProps ? (
         <div className="center-card">
           {tripsError || bundleError ? <p className="err">Fehler: {tripsError ?? bundleError}</p>
-            : authReady && trips.length === 0 ? <EmptyHint loggedIn={user?.email ?? null} />
+            : authReady && trips.length === 0 ? <><EmptyHint loggedIn={user?.email ?? null} />{canEdit && <button className="btn" onClick={() => setManager("trips")}>Neue Reise anlegen</button>}</>
             : <p>Lädt …</p>}
         </div>
       ) : (
