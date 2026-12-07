@@ -57,6 +57,8 @@ export function normalizeTrip<T extends Partial<TripT>>(t: T): T & TripT {
   const defaultVehicleId = vehicles.some((v) => v.id === t.defaultVehicleId) ? t.defaultVehicleId! : vehicles[0]!.id;
   return {
     ...t, vehicles, defaultVehicleId,
+    // Reisen von vor den Abschnitten haben das Feld nicht
+    sections: [...(t.sections ?? [])].sort((a, b) => a.startDay - b.startDay),
     members: t.members ?? [], poiCategories: t.poiCategories ?? [], stayTypes: t.stayTypes ?? [],
   } as T & TripT;
 }

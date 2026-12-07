@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  AMENITY_ICONS, DogPolicy, Poi, Priority, Stage, Stay, Trip, Vehicle, VehicleProfile, defaultVehicle, newTrip, prefsText, stageVehicle, tripWith,
+  AMENITY_ICONS, DogPolicy, Poi, Priority, Stage, Stay, Trip, Vehicle, VehicleProfile, defaultVehicle, newTrip, prefsText, stageVehicle, tripWith, sectionOf, sectionDayText, sectionsOf, sectionView, stageProviders,
   NO_DIMENSIONS, PROVIDER_INFO, PinchCause, answerPinchCheck, googleMapsLink, osmLink, ROUTE_PROVIDERS, applyPatch, computeRoute, distanceKm, isStale, routePoints, routeWeights, slugify, storeRoute, toKml,
   type ItemKind, type RouteKeys, type RouteProviderId, type Store, type TripBundle,
 } from "@trippa/shared";
@@ -101,11 +101,12 @@ export const TOOLS = [
       return {
         trip: { id: b.trip.id, name: b.trip.name, startDate: b.trip.startDate, endDate: b.trip.endDate, note: b.trip.note },
         vehicles: b.trip.vehicles.map((v) => ({ ...v, default: v.id === defaultVehicle(b.trip).id || undefined, prefsText: prefsText(v.prefs) || undefined })),
+        sections: sectionsOf(b.trip).length ? sectionsOf(b.trip).map((x) => ({ ...x, days: sectionDayText(b, x.id) })) : undefined,
         poiCategories: b.trip.poiCategories.map((c) => c.key),
         stayTypes: b.trip.stayTypes.map((c) => c.key),
         counts: { stages: b.stages.length, pois: b.pois.length, stays: b.stays.length },
         stages: b.stages.map((s) => ({
-          day: s.day, date: s.date, title: s.title, vehicleId: s.vehicleId, km: s.km, driveTime: s.driveTime, optional: s.optional || undefined,
+          day: s.day, date: s.date, title: s.title, section: sectionOf(b.trip, s.day)?.id, vehicleId: s.vehicleId, km: s.km, driveTime: s.driveTime, optional: s.optional || undefined,
           stay: s.stayId ? { id: s.stayId, name: stay.get(s.stayId)?.name } : null,
           pois: s.poiIds.map((pid) => ({ id: pid, name: poi.get(pid)?.name, priority: poi.get(pid)?.priority })),
           routes: s.routes.length ? s.routes.map((r) => ({ provider: r.provider, weightT: r.weightT, km: r.km, minutes: r.minutes, stale: isStale(b, s, r) || undefined })) : undefined,
@@ -131,10 +132,13 @@ export const TOOLS = [
       minRating: z.number().optional().describe("nur stays: Mindestbewertung der Quelle"),
       noSizeWarning: z.boolean().optional().describe("nur stays: nur Plätze ohne Größen-/Zufahrtswarnung"),
       near: z.object({ lat: z.number(), lon: z.number(), radiusKm: z.number().positive() }).optional(),
+      section: z.string().optional().describe("ID eines Abschnitts (get_trip): dort Eingeplantes und noch nicht Eingeplantes in seinem Gebiet, wie die App ihn zeigt"),
       limit: z.number().int().positive().max(500).default(50),
     },
     async run(ctx, a) {
-      const b = await bundle(ctx, a.tripId);
+      const all = await bundle(ctx, a.tripId);
+      if (a.section && !sectionsOf(all.trip).some((x) => x.id === a.section)) throw new Error(`Abschnitt ${a.section} nicht gefunden. Abschnitte: ${sectionsOf(all.trip).map((x) => x.id).join(", ") || "keine"}.`);
+      const b = sectionView(all, a.section);
       const t = a.text?.toLowerCase();
       const nearOk = (lat: number, lon: number) => !a.near || distanceKm(a.near.lat, a.near.lon, lat, lon) <= a.near.radiusKm;
       const withDist = <T extends { lat: number; lon: number }>(x: T) =>
@@ -263,7 +267,7 @@ export const TOOLS = [
       "Stadia-Routen werden an der Etappe gespeichert (save=true; mit Gesamtgewicht auch km und Fahrzeit), HERE- und Google-Routen nur zurückgegeben, weil beide kein dauerhaftes Speichern erlauben. legs enthält km und Minuten je Teilstrecke.",
     input: {
       tripId, day: z.number().int().positive(),
-      providers: z.array(z.enum(ROUTE_PROVIDERS)).optional().describe("Standard: alle Anbieter mit hinterlegtem Schlüssel (stadia geht auch ohne)"),
+      providers: z.array(z.enum(ROUTE_PROVIDERS)).optional().describe("Standard: die Anbieter des Abschnitts der Etappe (ohne Abschnitt alle), soweit ein Schlüssel hinterlegt ist (stadia geht auch ohne)"),
       weightsT: z.array(z.number().positive()).optional().describe("Standard: zulässiges Gesamtgewicht und Leichtgewicht des Fahrzeugprofils der Etappe"),
       save: z.boolean().default(true),
     },
@@ -272,7 +276,7 @@ export const TOOLS = [
       const st = b.stages.find((s) => s.day === day);
       if (!st) throw new Error(`Etappe für Tag ${day} gibt es nicht.`);
       const keys = ctx.routeKeys ?? {};
-      const prov: RouteProviderId[] = providers ?? ROUTE_PROVIDERS.filter((p) => p === "stadia" || keys[p]);
+      const prov: RouteProviderId[] = providers ?? stageProviders(b, st).filter((p) => p === "stadia" || keys[p]);
       const points = routePoints(b, st);
       const vehicle = stageVehicle(b, st);
       const out = [];
@@ -389,7 +393,8 @@ export const TOOLS = [
 
   def({
     name: "update_trip", title: "Reise ändern",
-    description: "Ändert Reisedaten: Name, Zeitraum, Fahrzeugprofile (vehicles: vollständige Liste mit id, name, Maßen und prefs; defaultVehicleId = Standardprofil), Mitglieder, Standardkarte, Notiz oder die Kategorienlisten (poiCategories, stayTypes; jeweils vollständige Liste angeben). " +
+    description: "Ändert Reisedaten: Name, Zeitraum, Fahrzeugprofile (vehicles: vollständige Liste mit id, name, Maßen und prefs; defaultVehicleId = Standardprofil), Mitglieder, Standardkarte, Notiz, Abschnitte oder die Kategorienlisten (poiCategories, stayTypes; jeweils vollständige Liste angeben). " +
+      "sections (vollständige Liste): Abschnitte der Reise, z. B. je Land, mit id, name, startDay (erster Tag; reicht bis vor den nächsten Abschnitt), countries (ISO-Kürzel wie FR), optional map (Karte der App: google, google-sat, osm, hell, topo), routeProviders (stadia, here, google) und staySources (bevorzugte Quellen für Plätze; bei der Platzsuche in diesem Abschnitt beachten). " +
       "Das Profil einer Etappe setzt update_stage mit vehicleId. prefs: highways bevorzugen|normal|meiden, unpaved meiden|normal|nutzen (Offroad), avoidTolls, avoidFerries. Das Feld vehicle ist veraltet und wird aus dem Standardprofil gesetzt.",
     input: { tripId, patch: Trip.omit(META).partial() },
     async run(ctx, { tripId: tid, patch }) {

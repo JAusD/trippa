@@ -124,6 +124,29 @@ export const PinchCheck = z.object({
   }).optional(),
 });
 
+/** Routing-Anbieter (Liste und Beschreibung in shared/src/routing.ts). */
+export const RouteProvider = z.enum(["stadia", "here", "google"]);
+
+/**
+ * Abschnitt einer Reise, z. B. ein Land. Ein Abschnitt beginnt an `startDay` und reicht bis zum Tag vor dem
+ * nächsten Abschnitt (der letzte bis zum Reiseende). Etappen vor dem ersten Abschnitt gehören zu keinem.
+ * Einstellungen ohne Angabe erbt der Abschnitt von der Reise.
+ */
+export const TripSection = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "nur Kleinbuchstaben, Ziffern und Bindestriche"),
+  name: z.string().min(1),
+  startDay: z.number().int().positive(),
+  /** Länder als ISO-3166-Kürzel, z. B. ["FR", "ES"]. */
+  countries: z.array(z.string().regex(/^[A-Z]{2}$/, "Länderkürzel mit zwei Großbuchstaben, z. B. FR")).default([]),
+  /** Kartenanbieter der App (ID wie in app/src/providers.ts); ohne Angabe die Karte der Reise. */
+  map: z.string().optional(),
+  /** Routing-Anbieter dieses Abschnitts; ohne Angabe alle. */
+  routeProviders: z.array(RouteProvider).min(1).optional(),
+  /** Bevorzugte Quellen für Übernachtungsplätze (Hinweis für die Suche, z. B. über den MCP-Server). */
+  staySources: z.array(SourceKind).min(1).optional(),
+  note: z.string().optional(),
+});
+
 /** Felder, die jeder gespeicherte Eintrag trägt (für Zusammenführen und Anzeige „wer hat was geändert“). */
 export const Meta = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "nur Kleinbuchstaben, Ziffern und Bindestriche"),
@@ -147,6 +170,8 @@ export const Trip = Meta.extend({
   defaultVehicleId: z.string().optional(),
   members: z.array(z.string()).default([]),
   defaultMap: z.string().default("google"),
+  /** Abschnitte der Reise (z. B. je Land) mit eigener Karte und eigenen Datenquellen; leer = keine Unterteilung. */
+  sections: z.array(TripSection).default([]),
   poiCategories: z.array(Category),
   stayTypes: z.array(Category),
   note: z.string().optional(),
@@ -231,6 +256,7 @@ export type Vehicle = z.infer<typeof Vehicle>;
 export type RoutePrefs = z.infer<typeof RoutePrefs>;
 export type VehicleProfile = z.infer<typeof VehicleProfile>;
 export type Trip = z.infer<typeof Trip>;
+export type TripSection = z.infer<typeof TripSection>;
 export type Stage = z.infer<typeof Stage>;
 export type StageRoute = z.infer<typeof StageRoute>;
 export type PinchCheck = z.infer<typeof PinchCheck>;
@@ -250,6 +276,11 @@ export interface TripBundle {
   stages: Stage[];
   stays: Stay[];
   pois: Poi[];
+  /**
+   * Nur in einem Ausschnitt (Abschnitt, siehe sectionView): die Etappe vor der ersten Etappe des Ausschnitts.
+   * Ihr Nachtplatz ist der Startpunkt der ersten Etappe; ohne sie änderte sich deren Route.
+   */
+  before?: Stage;
 }
 
 export function slugify(s: string): string {

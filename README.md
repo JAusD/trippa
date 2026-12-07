@@ -85,17 +85,25 @@ Zusammen mit dem [park4night-MCP](https://github.com/JAusD/park4night-mcp) kann 
 | Werkzeug | Zweck |
 | --- | --- |
 | `list_trips`, `get_trip`, `get_item` | Reisen und Einträge lesen (`get_trip` kompakt oder mit `full`) |
-| `find_items` | POIs oder Plätze filtern: Priorität, Kategorie, Tag, Hund, Ausstattung, Bewertung, Umkreis |
+| `find_items` | POIs oder Plätze filtern: Priorität, Kategorie, Tag, Hund, Ausstattung, Bewertung, Umkreis, Abschnitt |
 | `add_poi`, `update_poi` | Sehenswürdigkeiten anlegen und ändern |
 | `add_stay`, `update_stay` | Übernachtungsplätze anlegen und ändern |
 | `set_stage`, `update_stage`, `plan_on_stage` | Etappen pflegen, POIs und Nachtplatz zuordnen |
 | `delete_item` | Eintrag löschen, Verweise werden mit entfernt |
-| `create_trip`, `update_trip` | Reise anlegen (auch mit Vorlage `copyFrom`), Fahrzeugprofile, Mitglieder, Kategorien ändern |
+| `create_trip`, `update_trip` | Reise anlegen (auch mit Vorlage `copyFrom`), Fahrzeugprofile, Abschnitte, Mitglieder, Kategorien ändern |
 | `export_kml` | KML für Google My Maps |
 
-## Reisen und Fahrzeugprofile
+## Reisen, Abschnitte und Fahrzeugprofile
 
 In der App öffnet **Reisen & Fahrzeuge** (Titelleiste) einen Dialog: Reisen anlegen (wahlweise mit Fahrzeugen, Kategorien und Mitgliedern der offenen Reise), wechseln, umbenennen und löschen.
+
+### Abschnitte
+
+Lange Reisen lassen sich in Abschnitte unterteilen, meist je Land (`trip.sections`). Ein Abschnitt beginnt an seinem ersten Tag (`startDay`) und reicht bis zum Tag vor dem nächsten; Etappen vor dem ersten Abschnitt gehören zu keinem. Je Abschnitt lassen sich Länder (`countries`), die Karte (`map`), die Routing-Anbieter (`routeProviders`) und bevorzugte Quellen für Plätze (`staySources`) einstellen; ohne Angabe gilt die Einstellung der Reise.
+
+In der Titelleiste wird zwischen **Gesamte Reise** und einem Abschnitt umgeschaltet (auch über die Überschriften in der Etappenliste). Im Abschnitt zeigen Karte, Listen, Filter und Routen nur ihn: seine Etappen, die dort eingeplanten Ziele und Plätze und zusätzlich noch nicht Eingeplantes in seinem Gebiet. Die erste Etappe startet weiter am Nachtplatz des Vortags, deshalb ändert sich keine Route. Die Wahl bleibt je Reise gespeichert.
+
+Reisen ohne Abschnitte verhalten sich wie bisher; der Umschalter erscheint erst, wenn es Abschnitte gibt.
 
 Jede Reise hat eine Liste von Fahrzeugprofilen (`trip.vehicles`): Maße, Gewichte und Routing-Wünsche, z. B. „WoMo groß, Autobahn bevorzugen“ oder „4x4 klein, auch Offroad“. Eines ist Standard; jede Etappe kann ein anderes wählen (`stage.vehicleId`). Das Routing nutzt das Profil der Etappe:
 
