@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_POI_CATEGORIES, DEFAULT_STAY_TYPES, Trip, applyChanges, dayInSection, deleteSection, newPoi, newStage, newStay, normalizeTrip,
+  DEFAULT_POI_CATEGORIES, DEFAULT_STAY_TYPES, Trip, applyChanges, dayInSection, dayInSectionText, deleteSection, handoverAt, sectionDays, newPoi, newStage, newStay, normalizeTrip,
   planPoi, putSection, routeFingerprint, routePoints, sectionDayText, sectionIssues, sectionMoves, sectionMovesText, sectionOf, sectionView,
   sectionsOf, setNight, stageProviders, stageVehicle, tripVariants, type TripBundle,
 } from "../src/index.js";
@@ -68,15 +68,15 @@ test("Abschnitte nach Datum: Zuordnung, Tag im Abschnitt, Ausschnitt mit unverä
 
 test("Prüfungen: Überlappung abgelehnt, Lücken als Hinweis, Grenze verschieben zeigt Wechsel", () => {
   let b = withSections();
-  assert.throws(() => putSection(b, { name: "Katalonien", startDate: "2028-05-02", endDate: "2028-05-04" }, "t"), /Überschneidet sich mit „Frankreich“/);
+  assert.throws(() => putSection(b, { name: "Katalonien", startDate: "2028-05-02", endDate: "2028-05-04" }, "t"), /„Spanien“.*mehr als einen Tag/);
   assert.throws(() => putSection(b, { name: "X", startDate: "2028-05-05", endDate: "2028-05-04" }, "t"), /vor seinem Beginn/);
   assert.throws(() => putSection(b, { name: "", startDate: "2028-05-05", endDate: "2028-05-06" }, "t"), /Namen/);
   // Frankreich verkürzen: Tag 2 liegt danach in keinem Abschnitt
   const short = applyChanges(b, putSection(b, { id: "frankreich", name: "Frankreich", startDate: "2028-05-01", endDate: "2028-05-01" }, "t"));
   assert.deepEqual(sectionIssues(short.trip).map((i) => [i.kind, i.from, i.to]), [["gap", "2028-05-02", "2028-05-02"]]);
   assert.deepEqual(sectionMovesText(sectionMoves(b, short)), ["Tag 2 wechselt von Frankreich zu kein Abschnitt"]);
-  // Spanien früher beginnen lassen geht erst, wenn Frankreich kürzer ist
-  assert.throws(() => putSection(b, { id: "spanien", name: "Spanien", startDate: "2028-05-02", endDate: "2028-05-10" }, "t"), /Frankreich/);
+  // Spanien zwei Tage früher beginnen lassen geht erst, wenn Frankreich kürzer ist
+  assert.throws(() => putSection(b, { id: "spanien", name: "Spanien", startDate: "2028-05-01", endDate: "2028-05-10" }, "t"), /Frankreich/);
   const moved = applyChanges(short, putSection(short, { id: "spanien", name: "Spanien", startDate: "2028-05-02", endDate: "2028-05-10" }, "t"));
   assert.deepEqual(sectionIssues(moved.trip), []);
   // Löschen mit geplanten Etappen: Etappen bleiben, Lücke wird angezeigt
@@ -134,4 +134,45 @@ test("Abschnitte aus der ersten Version (nur startDay) werden als Zeitraum geles
   // Weiterarbeiten: Ändern schreibt Daten
   const nb = applyChanges({ ...b, trip: two }, putSection({ ...b, trip: two }, { id: "c", name: "C2", startDate: "2028-05-03", endDate: "2028-05-10" }, "t"));
   assert.deepEqual(nb.trip.sections.map((s) => [s.name, s.startDate, s.endDate]), [["A", "2028-05-01", "2028-05-02"], ["C2", "2028-05-03", "2028-05-10"]]);
+});
+
+test("Übergabetag: ein Tag Überlappung erlaubt, zählt zum späteren Abschnitt, mehr bleibt ein Fehler", () => {
+  let b = withSections();
+  // Spanien beginnt am letzten Tag von Frankreich (z. B. Grenzübertritt)
+  b = applyChanges(b, putSection(b, { id: "spanien", name: "Spanien", startDate: "2028-05-02", endDate: "2028-05-10", routeProviders: ["stadia"] }, "t"));
+  assert.deepEqual(sectionIssues(b.trip), []);
+  assert.equal(b.stages.length, 4);
+  const day2 = b.stages.find((s) => s.day === 2)!;
+  assert.equal(sectionOf(b.trip, day2)?.id, "spanien");
+  assert.deepEqual(Object.values(handoverAt(b.trip, day2) ?? {}).map((s) => s.id), ["frankreich", "spanien"]);
+  const d = dayInSection(b.trip, day2)!;
+  assert.deepEqual([d.section.id, d.n, d.of], ["spanien", 1, 9]);
+  assert.equal(dayInSection(b.trip, b.stages[0]!)!.of, 1);
+  assert.deepEqual(sectionsOf(b.trip).map((s) => sectionDays(b.trip, s)), [1, 9]);
+  assert.equal(dayInSectionText(b.trip, day2, "frankreich"), "Übergabetag → Spanien");
+  assert.equal(dayInSectionText(b.trip, day2), "Tag 1 im Abschnitt · Übergabetag von Frankreich");
+  // beide Ausschnitte enthalten den Tag; Tag der Reise zählt ihn einmal
+  assert.deepEqual(sectionView(b, "frankreich").stages.map((s) => s.day), [1, 2]);
+  assert.deepEqual(sectionView(b, "spanien").stages.map((s) => s.day), [2, 3, 4]);
+  assert.equal(sectionDayText(b, "spanien"), "Tag 2–4 · 02.05.–10.05.");
+  assert.equal(stageProviders(b, day2).join(), "stadia");
+
+  // zwei Tage Überlappung und ein Übergabetag mit einem eintägigen Abschnitt bleiben Fehler
+  assert.throws(() => putSection(b, { id: "spanien", name: "Spanien", startDate: "2028-05-01", endDate: "2028-05-10" }, "t"), /mehr als einen Tag/);
+  assert.throws(() => putSection(b, { name: "Fähre", startDate: "2028-05-10", endDate: "2028-05-10" }, "t"), /mindestens zwei Tagen/);
+  assert.throws(() => putSection(b, { name: "Rückreise", startDate: "2028-05-09", endDate: "2028-05-12" }, "t"), /mehr als einen Tag/);
+  // Rückreise mit Übergabetag am letzten Tag von Spanien: Reise wird um zwei Tage länger
+  const r = applyChanges(b, putSection(b, { name: "Rückreise", startDate: "2028-05-10", endDate: "2028-05-12" }, "t"));
+  assert.equal(r.trip.endDate, "2028-05-12");
+  assert.deepEqual(r.stages.slice(-2).map((s) => s.date), ["2028-05-11", "2028-05-12"]);
+  assert.deepEqual(sectionIssues(r.trip), []);
+  // Rückreise löschen: leere Tage weg, Spanien behält seinen letzten Tag
+  const back = applyChanges(r, deleteSection(r, "rueckreise", "t"));
+  assert.equal(back.trip.endDate, "2028-05-10");
+  assert.equal(back.stages.length, 4);
+
+  // gespeicherte Daten mit zwei Tagen Überlappung laden weiter und zeigen den Hinweis
+  const raw = { ...b.trip, sections: b.trip.sections.map((s) => (s.id === "spanien" ? { ...s, startDate: "2028-05-01" } : s)) };
+  const issues = sectionIssues(normalizeTrip(raw));
+  assert.deepEqual(issues.map((i) => [i.kind, i.from, i.to]), [["overlap", "2028-05-01", "2028-05-02"]]);
 });
