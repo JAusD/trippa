@@ -5,7 +5,7 @@ import {
 } from "./schema.js";
 import { DEFAULT_POI_CATEGORIES, DEFAULT_STAY_TYPES } from "./categories.js";
 import { matchPinchCheck, pinchId, sectionPoints } from "./pinch.js";
-import { dateRangeText, daysBetween, plusDays, sectionStages, sectionsOf, stageDate, type DatedSection } from "./sections.js";
+import { daysBetween, plusDays, sectionClash, sectionStages, sectionsOf, stageDate, type DatedSection } from "./sections.js";
 import { defaultVehicle, fmtDriveTime, routeWeights, stageVehicle, toStageRoute, type RouteResult } from "./routing.js";
 
 /**
@@ -253,7 +253,7 @@ export function setStageVehicle(b: TripBundle, day: number, vehicleId: string | 
 
 // ---------- Abschnitte ----------
 
-/** Eindeutige IDs, Beginn nicht nach dem Ende, keine Überlappungen. Lücken sind erlaubt und werden angezeigt (sectionIssues). */
+/** Eindeutige IDs, Beginn nicht nach dem Ende, keine Überlappungen außer einem Übergabetag. Lücken sind erlaubt und werden angezeigt (sectionIssues). */
 function checkSections(all: TripSection[]) {
   const ids = new Set<string>();
   for (const s of all) {
@@ -262,9 +262,9 @@ function checkSections(all: TripSection[]) {
     if (s.startDate && s.endDate && s.endDate < s.startDate) throw new Error(`„${s.name}“ endet vor seinem Beginn.`);
   }
   const dated = all.filter((s): s is DatedSection => !!s.startDate && !!s.endDate).sort((a, b) => a.startDate.localeCompare(b.startDate));
-  for (let i = 1; i < dated.length; i++) {
-    const a = dated[i - 1]!, c = dated[i]!;
-    if (c.startDate <= a.endDate) throw new Error(`„${a.name}“ (${dateRangeText(a.startDate, a.endDate)}) und „${c.name}“ (${dateRangeText(c.startDate, c.endDate)}) überlappen sich.`);
+  for (let i = 0; i < dated.length; i++) for (let j = i + 1; j < dated.length && dated[j]!.startDate <= dated[i]!.endDate; j++) {
+    const why = sectionClash(dated[i]!, dated[j]!);
+    if (why) throw new Error(why);
   }
 }
 
@@ -300,7 +300,8 @@ function shiftDays(b: TripBundle, shift: number, by: string, skip = new Set<stri
 
 /**
  * Legt einen Abschnitt an (ohne id) oder ändert ihn (mit id). Ob er vor, zwischen oder nach anderen liegt,
- * ergibt sich aus seinen Daten. Geprüft wird nur, dass er sich mit keinem anderen überlappt.
+ * ergibt sich aus seinen Daten. Geprüft wird nur, dass er sich mit keinem anderen überlappt; ein Übergabetag
+ * (Ende des einen = Beginn des anderen) ist erlaubt.
  * Reicht er über die Reise hinaus, wird der Reisezeitraum erweitert: Für die neuen Tage entstehen leere Etappen,
  * und liegt er davor, verschiebt sich die Zählung „Tag der Reise“ (Daten und IDs der Etappen bleiben).
  */
@@ -313,8 +314,11 @@ export function putSection(b: TripBundle, f: SectionFields, by: string): Change[
   const all = sectionsOf(t);
   if (f.id && !all.some((x) => x.id === f.id)) throw new Error(`Abschnitt ${f.id} nicht gefunden.`);
   const others = all.filter((x) => x.id !== f.id);
-  const hit = others.find((o) => o.startDate <= f.endDate && f.startDate <= o.endDate);
-  if (hit) throw new Error(`Überschneidet sich mit „${hit.name}“ (${dateRangeText(hit.startDate, hit.endDate)}). Bitte zuerst dessen Zeitraum ändern.`);
+  const me = { id: f.id ?? "", name: f.name.trim(), startDate: f.startDate, endDate: f.endDate, countries: [] } as DatedSection;
+  for (const o of others) {
+    const why = sectionClash(o, me);
+    if (why) throw new Error(`${why} Bitte zuerst den Zeitraum von „${o.name}“ ändern.`);
+  }
 
   const countries = [...new Set((f.countries ?? []).map((c) => c.trim().toUpperCase()).filter(Boolean))];
   const sec = TripSection.parse({
@@ -357,7 +361,9 @@ export function deleteSection(b: TripBundle, id: string, by: string): Change[] {
   const sec = all.find((x) => x.id === id);
   if (!sec) throw new Error(`Abschnitt ${id} nicht gefunden.`);
   const rest = all.filter((x) => x.id !== id);
-  const inside = sectionStages({ ...b, trip: t }, id);
+  // Etappen eines Übergabetags gehören auch zum Nachbarn und bleiben
+  const shared = new Set(rest.flatMap((x) => sectionStages({ ...b, trip: t }, x.id)).map((st) => st.id));
+  const inside = sectionStages({ ...b, trip: t }, id).filter((st) => !shared.has(st.id));
   const outside = b.stages.filter((st) => !inside.includes(st));
   const before = outside.some((st) => stageDate(t, st) < sec.startDate) || rest.some((x) => x.startDate < sec.startDate);
   const after = outside.some((st) => stageDate(t, st) > sec.endDate) || rest.some((x) => x.endDate > sec.endDate);

@@ -2,7 +2,7 @@ import { useState } from "react";
 import {
   DEFAULT_ROUTE_PREFS, ROUTE_PROVIDERS, PROVIDER_INFO, SourceKind, defaultVehicle, deleteSection, deleteVehicle, newTrip, patchTrip,
   prefsText, putSection, putVehicle, sectionDayText, sectionsOf, stageVehicle, vehicleTemplate,
-  applyChanges, deletePet, putPet, tripPets, type Pet, restSectionName, sectionMoves, sectionMovesText, sectionIssues, dateRangeText, daysBetween, plusDays,
+  applyChanges, deletePet, putPet, tripPets, type Pet, restSectionName, sectionMoves, sectionMovesText, sectionIssues, sectionDays, isHandover, dateRangeText, daysBetween, plusDays,
   type Change, type RoutePrefs, type RouteProviderId, type Trip, type TripBundle, type TripSection, type VehicleProfile,
 } from "@trippa/shared/browser";
 import { MAP_LABELS } from "./providers";
@@ -201,7 +201,7 @@ function SectionsPane(p: Props & { bundle: TripBundle }) {
     <>
       <p className="field-hint">
         Ein Abschnitt ist ein Zeitraum der Reise, z. B. Anreise, ein Land oder Rückreise. Ob er vor oder nach einem anderen liegt, ergibt sich aus dem Datum.
-        Abschnitte dürfen sich nicht überlappen und sollen die Reise lückenlos abdecken. Liegt ein Abschnitt vor oder nach der Reise, wird sie entsprechend länger.
+        Abschnitte sollen die Reise lückenlos abdecken und dürfen sich höchstens um einen Übergabetag überschneiden (Ende des einen = Beginn des nächsten, z. B. Fähre oder Grenze); der Tag zählt zum späteren Abschnitt. Liegt ein Abschnitt vor oder nach der Reise, wird sie entsprechend länger.
       </p>
       {all.length > 0 && (issues.length
         ? <div className="section-issues">{issues.map((i) => (
@@ -216,7 +216,7 @@ function SectionsPane(p: Props & { bundle: TripBundle }) {
             <span className="pin" style={{ background: "var(--sea)" }}><Icon name="flag" size={13} color="#fff" /></span>
             <div className="grow">
               <div className="title">{s.name}{s.countries.length > 0 && <span className="tag">{s.countries.join(" · ")}</span>}</div>
-              <div className="meta">{sectionDayText(b, s.id)} · {nDays(s.startDate, s.endDate)} Tag{nDays(s.startDate, s.endDate) === 1 ? "" : "e"}</div>
+              <div className="meta">{sectionDayText(b, s.id)} · {sectionDays(b.trip, s)} Tag{sectionDays(b.trip, s) === 1 ? "" : "e"}{all.some((o) => isHandover(s, o)) ? " + Übergabetag" : ""}</div>
               <div className="meta">
                 Karte: {s.map ? MAP_LABELS.find(([id]) => id === s.map)?.[1] ?? s.map : "wie Reise"}
                 {" · "}Routing: {s.routeProviders?.length ? s.routeProviders.map((x) => PROVIDER_INFO[x].label).join(", ") : "alle"}
@@ -259,6 +259,11 @@ function SectionForm(p: Props & { bundle: TripBundle; v: SectionValues; onChange
     if (nb.trip.startDate !== b.trip.startDate) preview.push(`Reisebeginn: ${fmtDay(nb.trip.startDate)}.`);
     if (nb.trip.endDate !== b.trip.endDate) preview.push(`Reiseende: ${fmtDay(nb.trip.endDate)}.`);
     preview.push(...sectionMovesText(sectionMoves(b, nb)).filter((t) => !t.includes("von kein Abschnitt")));
+    const me = sectionsOf(nb.trip).find((x) => x.id === v.id) ?? sectionsOf(nb.trip).find((x) => !sectionsOf(b.trip).some((o) => o.id === x.id));
+    for (const o of me ? sectionsOf(nb.trip) : []) {
+      if (isHandover(o, me!)) preview.push(`${fmtDate(me!.startDate)} ist Übergabetag von ${o.name}; er zählt zu ${me!.name}.`);
+      if (isHandover(me!, o)) preview.push(`${fmtDate(me!.endDate)} ist Übergabetag zu ${o.name}; er zählt zu ${o.name}.`);
+    }
     const gaps = sectionIssues(nb.trip).filter((i) => i.kind === "gap");
     if (gaps.length) preview.push(`Danach noch ohne Abschnitt: ${gaps.map((g) => dateRangeText(g.from, g.to)).join(", ")}`);
   } catch (e) { problem = e instanceof Error ? e.message : String(e); }

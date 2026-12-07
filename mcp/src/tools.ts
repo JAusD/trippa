@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  AMENITY_ICONS, DogPolicy, Poi, Priority, Stage, Stay, Trip, Vehicle, VehicleProfile, defaultVehicle, newTrip, prefsText, stageVehicle, tripWith, sectionOf, sectionDayText, sectionsOf, sectionView, stageProviders, putSection, deleteSection, sectionIssues, dayInSection, applyChanges,
+  AMENITY_ICONS, DogPolicy, Poi, Priority, Stage, Stay, Trip, Vehicle, VehicleProfile, defaultVehicle, newTrip, prefsText, stageVehicle, tripWith, sectionOf, sectionDayText, sectionsOf, sectionView, stageProviders, putSection, deleteSection, sectionIssues, dayInSection, handoverAt, applyChanges,
   NO_DIMENSIONS, PROVIDER_INFO, PinchCause, answerPinchCheck, googleMapsLink, osmLink, ROUTE_PROVIDERS, applyPatch, computeRoute, distanceKm, isStale, routePoints, routeWeights, slugify, storeRoute, toKml,
   COUNTRY_RESEARCH_GUIDE, Country, chosenCountries, loadCoder, normalizeTrip, researchContext, researchState, saveCountryInfo, tripCountries,
   type ItemKind, type RouteKeys, type RouteProviderId, type Store, type TripBundle,
@@ -108,7 +108,7 @@ export const TOOLS = [
         stayTypes: b.trip.stayTypes.map((c) => c.key),
         counts: { stages: b.stages.length, pois: b.pois.length, stays: b.stays.length },
         stages: b.stages.map((s) => ({
-          day: s.day, date: s.date, title: s.title, section: sectionOf(b.trip, s)?.id, dayInSection: dayInSection(b.trip, s)?.n, vehicleId: s.vehicleId, km: s.km, driveTime: s.driveTime, optional: s.optional || undefined,
+          day: s.day, date: s.date, title: s.title, section: sectionOf(b.trip, s)?.id, dayInSection: dayInSection(b.trip, s)?.n, handoverFrom: handoverAt(b.trip, s)?.from.id, vehicleId: s.vehicleId, km: s.km, driveTime: s.driveTime, optional: s.optional || undefined,
           stay: s.stayId ? { id: s.stayId, name: stay.get(s.stayId)?.name } : null,
           pois: s.poiIds.map((pid) => ({ id: pid, name: poi.get(pid)?.name, priority: poi.get(pid)?.priority })),
           routes: s.routes.length ? s.routes.map((r) => ({ provider: r.provider, weightT: r.weightT, km: r.km, minutes: r.minutes, stale: isStale(b, s, r) || undefined })) : undefined,
@@ -456,7 +456,7 @@ export const TOOLS = [
   def({
     name: "set_section", title: "Abschnitt anlegen oder ändern",
     description: "Legt einen Abschnitt der Reise an (ohne id) oder ändert ihn (mit id), z. B. Anreise, ein Land oder Rückreise. Ein Abschnitt ist ein Zeitraum startDate bis endDate (JJJJ-MM-TT); " +
-      "ob er vor oder nach anderen liegt, ergibt sich aus dem Datum, Etappen gehören über ihr Datum dazu. Abschnitte dürfen sich nicht überlappen. " +
+      "ob er vor oder nach anderen liegt, ergibt sich aus dem Datum, Etappen gehören über ihr Datum dazu. Abschnitte dürfen sich höchstens um einen Übergabetag überlappen (Ende des einen = Beginn des nächsten, z. B. Fähre oder Grenze; beide mindestens zwei Tage lang). Der Übergabetag zählt zum späteren Abschnitt (section), handoverFrom nennt den früheren. " +
       "Reicht er über die Reise hinaus, wird der Reisezeitraum erweitert: Für neue Tage entstehen leere Etappen, und liegt er davor, rückt die Zählung „Tag der Reise“ nach hinten (Daten der Etappen bleiben). " +
       "Die Antwort nennt Lücken (Tage ohne Abschnitt), die noch zu schließen sind.",
     input: {

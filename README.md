@@ -91,7 +91,7 @@ Zusammen mit dem [park4night-MCP](https://github.com/JAusD/park4night-mcp) kann 
 | `set_stage`, `update_stage`, `plan_on_stage` | Etappen pflegen, POIs und Nachtplatz zuordnen |
 | `delete_item` | Eintrag löschen, Verweise werden mit entfernt |
 | `create_trip`, `update_trip` | Reise anlegen (auch mit Vorlage `copyFrom`), Fahrzeugprofile, Abschnitte, Mitglieder, Kategorien ändern |
-| `add_section` | Abschnitt anlegen: ab einem Tag, als Anreise vor Tag 1 oder als Rückreise nach dem Ende (mit neuen Tagen) |
+| `set_section`, `delete_section` | Abschnitt (Zeitraum) anlegen, ändern oder löschen; liegt er vor oder nach der Reise, wird sie länger |
 | `export_kml` | KML für Google My Maps |
 
 ## Reisen, Abschnitte und Fahrzeugprofile
@@ -100,9 +100,11 @@ In der App öffnet **Reisen & Fahrzeuge** (Titelleiste) einen Dialog: Reisen anl
 
 ### Abschnitte
 
-Lange Reisen lassen sich lückenlos in Abschnitte unterteilen, z. B. Anreise, Länder und Rückreise (`trip.sections`). Ein Abschnitt beginnt an seinem ersten Tag (`startDay`) und reicht bis zum Tag vor dem nächsten; der erste beginnt immer an Tag 1. Legt man den ersten Abschnitt an, werden die übrigen Tage automatisch ein eigener Abschnitt (Name vorbelegt mit dem Reisenamen ohne Jahr).
+Lange Reisen lassen sich in Abschnitte unterteilen, z. B. Anreise, Länder und Rückreise (`trip.sections`). Ein Abschnitt ist ein Zeitraum (`startDate` bis `endDate`); Etappen gehören über ihr Datum dazu. Ob er vor, zwischen oder nach anderen liegt, ergibt sich aus dem Datum, deshalb gibt es nur **Abschnitt hinzufügen** und **löschen**. Gezählt wird doppelt: **Tag der Reise** und **Tag im Abschnitt**.
 
-Ein neuer Abschnitt kann an einem bestehenden Tag beginnen oder neue, leere Tage mitbringen: **Anreise davor** fügt Tage vor Tag 1 ein (alle Tage rücken nach hinten, ihre Kalenderdaten, IDs und Routen bleiben, der Reisebeginn rückt vor), **Rückreise danach** hängt Tage an und verlängert bei Bedarf das Reiseende. Vorgeschlagen wird die Lücke zwischen Reisebeginn bzw. -ende und den Etappen. Das Formular zeigt vor dem Speichern, was sich ändert (z. B. „Tag 3 wechselt von Anreise zu Schottland“), und lehnt Grenzen ab, die einen Abschnitt leer ließen. Für KI-Agenten: `add_section`.
+Geprüft wird, dass die Abschnitte die Reise ohne Lücken abdecken und sich nicht überlappen. Erlaubt ist genau ein **Übergabetag**: Endet ein Abschnitt an dem Tag, an dem der nächste beginnt (Fähre, Grenzübertritt), zählt der Tag zum späteren Abschnitt und erscheint beim früheren als „Übergabetag → …“. Beide Abschnitte brauchen dafür mindestens zwei Tage; die Reise und „Tag der Reise“ zählen den Tag nur einmal. Mehr als ein Tag Überlappung wird abgelehnt (ältere Daten laden trotzdem und zeigen einen Hinweis).
+
+Liegt ein neuer Abschnitt vor dem Reisebeginn oder nach dem Ende, wird die Reise länger: Für die neuen Tage entstehen leere Etappen, und davor rückt die Zählung „Tag der Reise“ nach hinten (Kalenderdaten, IDs und Routen der Etappen bleiben). Das Formular zeigt vor dem Speichern, was sich ändert. Löscht man einen leeren Abschnitt am Rand, werden seine leeren Tage wieder entfernt. Für KI-Agenten: `set_section`, `delete_section`.
 
 Je Abschnitt lassen sich Länder (`countries`), die Karte (`map`), die Routing-Anbieter (`routeProviders`) und bevorzugte Quellen für Plätze (`staySources`) einstellen; ohne Angabe gilt die Einstellung der Reise.
 

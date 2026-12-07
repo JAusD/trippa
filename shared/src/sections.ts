@@ -4,7 +4,8 @@ import { normalizeTrip } from "./store.js";
 /**
  * Abschnitte einer Reise (z. B. Anreise, ein Land, Rückreise). Jeder Abschnitt ist ein Zeitraum (startDate bis
  * endDate); Etappen gehören über ihr Datum dazu. Zwei Zählungen: Tag der Reise (`stage.day`) und Tag im Abschnitt
- * (dayInSection). Bearbeiten: putSection/deleteSection in edit.ts. Prüfen: sectionIssues.
+ * (dayInSection). Zwei Abschnitte dürfen sich um genau einen Tag überschneiden (Übergabetag, isHandover); er zählt
+ * zum späteren Abschnitt, Reise und „Tag der Reise“ zählen ihn einmal. Bearbeiten: putSection/deleteSection in edit.ts. Prüfen: sectionIssues.
  */
 
 type WithSections = Pick<Trip, "sections"> | { sections?: TripSection[]; startDate?: string; endDate?: string };
@@ -35,12 +36,58 @@ export function stageDate(trip: Pick<Trip, "startDate">, st: { day: number; date
   return st.date ?? plusDays(trip.startDate, st.day - 1);
 }
 
-/** Abschnitt eines Tages der Reise (Zahl) oder einer Etappe (über ihr Datum); undefined in einer Lücke oder ohne Abschnitte. */
+/** Datum eines Tages der Reise (Zahl) oder einer Etappe. */
+const dateOf = (trip: { startDate: string }, x: number | { day: number; date?: string }) =>
+  typeof x === "number" ? plusDays(trip.startDate, x - 1) : stageDate(trip, x);
+
+/** Anzahl Tage von Beginn bis Ende (beide mitgezählt). */
+const spanDays = (s: DatedSection) => daysBetween(s.startDate, s.endDate) + 1;
+
+/**
+ * Übergabetag: `a` endet am Tag, an dem `c` beginnt (z. B. Fähre oder Grenzübertritt). Erlaubt, wenn beide
+ * Abschnitte länger als einen Tag sind. Der Tag zählt zum späteren Abschnitt (dort endet er, dort ist die Nacht).
+ */
+export const isHandover = (a: DatedSection, c: DatedSection) =>
+  a.endDate === c.startDate && spanDays(a) > 1 && spanDays(c) > 1;
+
+/**
+ * Warum sich zwei Abschnitte nicht vertragen (undefined, wenn sie sich nicht oder nur um einen Übergabetag
+ * überschneiden).
+ */
+export function sectionClash(a: DatedSection, c: DatedSection): string | undefined {
+  if (!(a.startDate <= c.endDate && c.startDate <= a.endDate)) return undefined;
+  if (isHandover(a, c) || isHandover(c, a)) return undefined;
+  const r = (s: DatedSection) => `„${s.name}“ (${dateRangeText(s.startDate, s.endDate)})`;
+  if (a.endDate === c.startDate || c.endDate === a.startDate)
+    return `${r(a)} und ${r(c)} teilen sich einen Tag. Ein Übergabetag geht nur zwischen Abschnitten mit mindestens zwei Tagen.`;
+  return `${r(a)} und ${r(c)} überlappen sich um mehr als einen Tag. Erlaubt ist höchstens ein Übergabetag (Ende des einen = Beginn des anderen).`;
+}
+
+/** Alle Abschnitte, die einen Tag enthalten (zwei an einem Übergabetag), nach Beginn sortiert. */
+export function sectionsAt(trip: WithSections & { startDate: string }, x: number | { day: number; date?: string }): DatedSection[] {
+  const d = dateOf(trip, x);
+  return sectionsOf(trip).filter((s) => s.startDate <= d && d <= s.endDate);
+}
+
+/**
+ * Abschnitt eines Tages der Reise (Zahl) oder einer Etappe (über ihr Datum); undefined in einer Lücke oder ohne
+ * Abschnitte. An einem Übergabetag der spätere Abschnitt.
+ */
 export function sectionOf(trip: WithSections & { startDate: string }, x: number | { day: number; date?: string }): DatedSection | undefined {
-  const all = sectionsOf(trip);
-  if (!all.length) return undefined;
-  const d = typeof x === "number" ? plusDays(trip.startDate, x - 1) : stageDate(trip, x);
-  return all.find((s) => s.startDate <= d && d <= s.endDate);
+  return sectionsAt(trip, x).at(-1);
+}
+
+/** Übergabetag an diesem Tag: von welchem Abschnitt zu welchem (undefined an anderen Tagen). */
+export function handoverAt(trip: WithSections & { startDate: string }, x: number | { day: number; date?: string }): { from: DatedSection; to: DatedSection } | undefined {
+  const at = sectionsAt(trip, x);
+  if (at.length < 2) return undefined;
+  return { from: at[0]!, to: at.at(-1)! };
+}
+
+/** Tage, die zu einem Abschnitt zählen: sein Zeitraum ohne einen Übergabetag am Ende. */
+export function sectionDays(trip: WithSections, sec: DatedSection): number {
+  const handoverOut = sectionsOf(trip).some((o) => o.id !== sec.id && isHandover(sec, o));
+  return spanDays(sec) - (handoverOut ? 1 : 0);
 }
 
 /** Etappen eines Abschnitts (nach Datum). */
@@ -61,11 +108,27 @@ export function sectionDayText(b: TripBundle, id: string): string {
   return `${a === z ? `Tag ${a}` : `Tag ${a}–${z}`} · ${dates}`;
 }
 
-/** Tag im Abschnitt: n-ter Tag von `of` Tagen in `section` (undefined ohne Abschnitt). */
-export function dayInSection(trip: WithSections & { startDate: string }, st: { day: number; date?: string }): { n: number; of: number; section: DatedSection } | undefined {
+/**
+ * Tag im Abschnitt: n-ter Tag von `of` Tagen in `section` (undefined ohne Abschnitt). An einem Übergabetag zählt der
+ * Tag zum späteren Abschnitt; `handover` nennt dann beide (beim früheren als „Übergabetag“ anzeigen).
+ */
+export function dayInSection(trip: WithSections & { startDate: string }, st: { day: number; date?: string }):
+  { n: number; of: number; section: DatedSection; handover?: { from: DatedSection; to: DatedSection } } | undefined {
   const sec = sectionOf(trip, st);
   if (!sec) return undefined;
-  return { n: daysBetween(sec.startDate, stageDate(trip, st)) + 1, of: daysBetween(sec.startDate, sec.endDate) + 1, section: sec };
+  const handover = handoverAt(trip, st);
+  return { n: daysBetween(sec.startDate, stageDate(trip, st)) + 1, of: sectionDays(trip, sec), section: sec, ...(handover ? { handover } : {}) };
+}
+
+/**
+ * Kurztext für „Tag im Abschnitt“: „Tag 3 im Abschnitt“, am Übergabetag „Tag 1 im Abschnitt · Übergabetag von Highlands“,
+ * in der Ansicht des früheren Abschnitts (`viewId`) „Übergabetag → Inseln“. Leer ohne Abschnitt.
+ */
+export function dayInSectionText(trip: WithSections & { startDate: string }, st: { day: number; date?: string }, viewId?: string | null): string {
+  const d = dayInSection(trip, st);
+  if (!d) return "";
+  if (d.handover && viewId === d.handover.from.id) return `Übergabetag → ${d.handover.to.name}`;
+  return `Tag ${d.n} im Abschnitt${d.handover ? ` · Übergabetag von ${d.handover.from.name}` : ""}`;
 }
 
 export interface SectionIssue {
@@ -76,7 +139,7 @@ export interface SectionIssue {
 }
 
 /**
- * Prüft die Abschnitte gegen die Reise: Überlappungen zwischen Abschnitten und Lücken (Tage der Reise ohne Abschnitt,
+ * Prüft die Abschnitte gegen die Reise: Überlappungen zwischen Abschnitten (außer einem Übergabetag) und Lücken (Tage der Reise ohne Abschnitt,
  * auch am Anfang oder Ende). Ohne Abschnitte keine Hinweise. Zusammen decken die Abschnitte genau die Reise ab,
  * wenn die Liste leer ist.
  */
@@ -89,13 +152,15 @@ export function sectionIssues(trip: WithSections & { startDate: string; endDate:
     out.push({ kind: "gap", from, to, text: `${dateRangeText(from, to)}: ${from === to ? "Tag liegt" : "Tage liegen"} in keinem Abschnitt.` });
   };
   gap(trip.startDate, plusDays(all[0]!.startDate, -1));
-  let reach = all[0]!.endDate, reachName = all[0]!.name;
+  let last = all[0]!, reach = last.endDate;
   for (const s of all.slice(1)) {
-    if (s.startDate <= reach) {
+    if (s.startDate === reach && isHandover(last, s)) {
+      // Übergabetag: erlaubt, keine Meldung
+    } else if (s.startDate <= reach) {
       const to = s.endDate < reach ? s.endDate : reach;
-      out.push({ kind: "overlap", from: s.startDate, to, text: `${dateRangeText(s.startDate, to)}: „${reachName}“ und „${s.name}“ überlappen sich.` });
+      out.push({ kind: "overlap", from: s.startDate, to, text: `${dateRangeText(s.startDate, to)}: „${last.name}“ und „${s.name}“ überlappen sich${s.startDate === to ? "" : " um mehr als einen Tag"}.` });
     } else gap(plusDays(reach, 1), plusDays(s.startDate, -1));
-    if (s.endDate > reach) { reach = s.endDate; reachName = s.name; }
+    if (s.endDate > reach) { reach = s.endDate; last = s; }
   }
   gap(plusDays(reach, 1), trip.endDate);
   return out;
