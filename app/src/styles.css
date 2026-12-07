@@ -373,6 +373,14 @@ button.vehicle:hover { border-style: solid; }
 .country-name { font-weight: 600; }
 .country-sub { color: var(--ink-2); font-size: 12px; }
 .country-row .country-sub { grid-column: 2; }
+.country-item { position: relative; }
+.country-item .country-row { padding-right: 34px; }
+.country-remove { position: absolute; top: 6px; right: 8px; background: none; border: 0; color: var(--ink-2); font-size: 18px; line-height: 1; padding: 2px 6px; border-radius: 4px; opacity: .5; }
+.country-item:hover .country-remove, .country-remove:focus-visible { opacity: 1; }
+.country-remove:hover { background: var(--line); color: var(--ink); }
+.country-add { padding: 8px 14px; }
+.country-add select { width: 100%; }
+.country-empty { padding: 4px 14px; color: var(--ink-2); font-size: 13px; }
 .legend { padding: 14px; color: var(--ink-2); font-size: 12px; display: grid; gap: 4px; border-top: 1px solid var(--line); margin-top: 8px; }
 .legend div { display: flex; align-items: center; gap: 8px; }
 .lamp { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: 0 0 10px; margin-top: 4px; background: var(--ink-2); }

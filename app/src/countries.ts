@@ -102,13 +102,19 @@ export function useTripCountries(bundle: TripBundle | null): { countries: TripCo
   return { countries, loading };
 }
 
-/** Alle Länder, die Trippa kennt, zusammen mit denen der Reise (Reiseländer zuerst). */
-export function useCountryList(trip: TripCountry[]): { id: string; trip?: TripCountry }[] {
+/**
+ * Länder für die Liste: mit offener Reise nur deren Länder (soweit Trippa Hinweise hat), ohne Reise alle.
+ * `others` sind die übrigen bekannten Länder, zum Hinzufügen.
+ */
+export function useCountryList(trip: TripCountry[], withTrip: boolean): { list: { id: string; trip?: TripCountry }[]; others: string[] } {
   return useMemo(() => {
     const inTrip = trip.filter((t) => COUNTRIES[t.id]);
-    const rest = Object.keys(COUNTRIES).filter((id) => !inTrip.some((t) => t.id === id)).sort();
-    return [...inTrip.map((t) => ({ id: t.id, trip: t })), ...rest.map((id) => ({ id }))];
-  }, [trip]);
+    const rest = Object.keys(COUNTRIES).filter((id) => !inTrip.some((t) => t.id === id))
+      .sort((a, b) => COUNTRIES[a]!.name.localeCompare(COUNTRIES[b]!.name, "de"));
+    return withTrip
+      ? { list: inTrip.map((t) => ({ id: t.id, trip: t })), others: rest }
+      : { list: rest.map((id) => ({ id })), others: [] };
+  }, [trip, withTrip]);
 }
 
 export { tripMonths };

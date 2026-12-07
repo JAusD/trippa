@@ -456,6 +456,30 @@ export function deleteTask(b: TripBundle, id: string, by: string): Change {
   return { op: "trip", trip: tripWith(t, { tasks: t.tasks.filter((x) => x.id !== id) }, by) };
 }
 
+// ---------- Länder der Landesinfo ----------
+
+/** Land von Hand zur Reise nehmen (auch ein vorher ausgeblendetes wieder zeigen). */
+export function addTripCountry(b: TripBundle, id: string, by: string): Change {
+  const t = normalizeTrip(b.trip);
+  const iso = id.trim().toLowerCase();
+  if (!/^[a-z]{2}$/.test(iso)) throw new Error(`„${id}“ ist kein Länderkürzel.`);
+  const { add, hide } = t.countryChoice;
+  return { op: "trip", trip: tripWith(t, { countryChoice: { add: add.includes(iso) ? add : [...add, iso], hide: hide.filter((x) => x !== iso) } }, by) };
+}
+
+/**
+ * Land aus der Landesinfo der Reise nehmen. Abgeleitete Länder (aus Route, Orten, Abschnitten; `derived`) bleiben
+ * ausgeblendet, bis man sie wieder hinzufügt. Nur von Hand hinzugefügte verschwinden einfach, damit sie später
+ * wieder erscheinen, wenn die Route doch durch das Land führt.
+ */
+export function removeTripCountry(b: TripBundle, id: string, by: string, derived = true): Change {
+  const t = normalizeTrip(b.trip);
+  const iso = id.trim().toLowerCase();
+  const { add, hide } = t.countryChoice;
+  const nextHide = !derived || hide.includes(iso) ? hide : [...hide, iso];
+  return { op: "trip", trip: tripWith(t, { countryChoice: { add: add.filter((x) => x !== iso), hide: nextHide } }, by) };
+}
+
 // ---------- Haustiere ----------
 
 /**

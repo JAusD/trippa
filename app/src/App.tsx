@@ -13,7 +13,7 @@ import type { Change } from "@trippa/shared/browser";
 import { addStage, deleteChanges, draftToChanges, poiDraft, stageDraft, stayDraft, type Draft } from "./Editor";
 import { createTrip, deleteTrip, save as saveChanges } from "./write";
 import { TripManager, type ManagerTab } from "./TripManager";
-import { addTask, defaultVehicle, deleteTask, openTaskCount, prefsText, sectionDayText, sectionOf, sectionView, sectionsOf, setTaskStatus, tripNoteFilter, tripPets, tripTasks, type NoteFilter, type TaskItem, type Trip, type TripTask } from "@trippa/shared/browser";
+import { addTask, addTripCountry, chosenCountries, removeTripCountry, defaultVehicle, deleteTask, openTaskCount, prefsText, sectionDayText, sectionOf, sectionView, sectionsOf, setTaskStatus, tripNoteFilter, tripPets, tripTasks, type NoteFilter, type TaskItem, type Trip, type TripTask } from "@trippa/shared/browser";
 import { initialPoiFilter, initialStayFilter, poiVisible, stayVisible, type PoiFilter, type Selection, type StayFilter, type Tab } from "./model";
 import { CountryView, type TaskApi } from "./CountryView";
 import { TasksView } from "./TasksView";
@@ -51,7 +51,9 @@ export function App() {
   const [page, setPage] = useState<"karte" | "laender" | "aufgaben">("karte");
   const [countryId, setCountryId] = useState<string | null>(null);
   const togglePage = (x: "laender" | "aufgaben") => setPage((cur) => (cur === x ? "karte" : x));
-  const { countries: tripCountryList, loading: derivingCountries } = useTripCountries(bundle);
+  const { countries: derivedCountries, loading: derivingCountries } = useTripCountries(bundle);
+  // Abgeleitete Länder plus/minus Wahl von Hand (trip.countryChoice)
+  const tripCountryList = useMemo(() => (bundle ? chosenCountries(derivedCountries, bundle.trip) : []), [bundle, derivedCountries]);
   const advisories = useAdvisories(useMemo(() => tripCountryList.map((c) => c.id), [tripCountryList]));
   const tripFilter = useMemo((): NoteFilter | undefined => {
     if (!bundle) return undefined;
@@ -272,6 +274,11 @@ export function App() {
   const onTaskStatus = (i: TaskItem, status: TripTask["status"]) => { if (bundle) void taskChange(() => setTaskStatus(bundle, i.task.id, status, by, i.suggested ? i.task : undefined)); };
   const onAddTask = (text: string, when: TripTask["when"]) => (bundle ? taskChange(() => addTask(bundle, { text, when }, by)) : Promise.resolve(false));
   const onDeleteTask = (i: TaskItem) => { if (bundle) void taskChange(() => deleteTask(bundle, i.task.id, by)); };
+  const countryEdit = canEdit && bundle ? {
+    busy,
+    onAdd: (iso: string) => { void taskChange(() => addTripCountry(bundle, iso, by)); setCountryId(iso); },
+    onRemove: (iso: string) => { void taskChange(() => removeTripCountry(bundle, iso, by, derivedCountries.some((c) => c.id === iso))); },
+  } : undefined;
   const taskApi: TaskApi | undefined = canEdit && bundle
     ? { byId: new Map(taskItems.map((i) => [i.task.id, i])), busy, onStatus: onTaskStatus }
     : undefined;
@@ -387,7 +394,7 @@ export function App() {
         <main className="body">
           <CountryView bundle={bundle} tripCountries={tripCountryList} deriving={derivingCountries}
             advisories={advisories} tripFilter={tripFilter} country={countryId} onCountry={setCountryId}
-            tasks={taskApi} onClose={() => setPage("karte")} />
+            tasks={taskApi} countryEdit={countryEdit} onClose={() => setPage("karte")} />
         </main>
       ) : page === "aufgaben" ? (
         <main className="body">

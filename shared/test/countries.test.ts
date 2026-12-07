@@ -168,3 +168,26 @@ test("Land aus einem Abschnitt gilt nicht als Durchfahrt", async () => {
   (b.trip as { sections: unknown[] }).sections = [{ id: "a", name: "Spanien", startDay: 1, countries: ["ES"] }];
   assert.deepEqual(tripCountries(cc, b), [{ id: "es", regions: [], transit: false }]);
 });
+
+test("Länder von Hand hinzufügen und ausblenden", async () => {
+  const { addTripCountry, removeTripCountry, chosenCountries, applyChanges, normalizeTrip } = await import("../src/index.js");
+  const derived = [{ id: "gb", regions: ["sct"], transit: false }, { id: "nl", regions: [], transit: true }];
+  let b: TripBundle = {
+    trip: normalizeTrip({ id: "t", name: "T", startDate: "2027-05-01", endDate: "2027-05-02", updatedAt: "", updatedBy: "", poiCategories: [], stayTypes: [] } as never),
+    stages: [], stays: [], pois: [],
+  };
+  delete (b.trip as { countryChoice?: unknown }).countryChoice;
+  assert.deepEqual(chosenCountries(derived, b.trip).map((c) => c.id), ["gb", "nl"], "alte Reise ohne Feld");
+  assert.deepEqual(normalizeTrip(b.trip).countryChoice, { add: [], hide: [] });
+  b = applyChanges(b, [removeTripCountry(b, "nl", "x")]);
+  b = applyChanges(b, [addTripCountry(b, "FR", "x")]);
+  const ids = chosenCountries(derived, b.trip);
+  assert.deepEqual(ids.map((c) => c.id), ["gb", "fr"]);
+  assert.equal(ids[1]!.manual, true);
+  assert.equal(b.trip.updatedBy, "x");
+  b = applyChanges(b, [addTripCountry(b, "nl", "x"), ]);
+  b = applyChanges(b, [removeTripCountry(b, "fr", "x", false)]);
+  assert.deepEqual(b.trip.countryChoice.hide, [], "von Hand hinzugefügtes Land wird nicht ausgeblendet");
+  assert.deepEqual(chosenCountries(derived, b.trip).map((c) => c.id), ["gb", "nl"], "wieder eingeblendet, FR weg");
+  assert.throws(() => addTripCountry(b, "Frankreich", "x"), /kein Länderkürzel/);
+});

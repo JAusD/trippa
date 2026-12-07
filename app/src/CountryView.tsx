@@ -26,6 +26,8 @@ export interface Props {
   country: string | null;
   onCountry: (id: string) => void;
   tasks?: TaskApi;
+  /** Länder von Hand hinzufügen oder entfernen; fehlt ohne Schreibrecht. */
+  countryEdit?: { busy: boolean; onAdd: (iso: string) => void; onRemove: (iso: string) => void };
   onClose: () => void;
 }
 
@@ -36,7 +38,7 @@ const readCollapsed = (): Set<string> => {
 
 /** Landesinfo: links die Länder, rechts die Hinweise mit Quelle, Prüfdatum und Ampel. */
 export function CountryView(p: Props) {
-  const list = useCountryList(p.tripCountries);
+  const { list, others } = useCountryList(p.tripCountries, !!p.bundle);
   const [region, setRegion] = useState<string | null>(null);
   const [useFilter, setUseFilter] = useState(true);
   const [collapsed, setCollapsedRaw] = useState<Set<string>>(readCollapsed);
@@ -45,7 +47,7 @@ export function CountryView(p: Props) {
     try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...s])); } catch { /* Speicher voll */ }
   };
 
-  const iso = p.country && COUNTRIES[p.country] ? p.country : list[0]?.id ?? null;
+  const iso = p.country && list.some((e) => e.id === p.country) ? p.country : list[0]?.id ?? null;
   const country = iso ? COUNTRIES[iso] : undefined;
   const inTrip = iso ? p.tripCountries.find((t) => t.id === iso) : undefined;
   const filter = useFilter ? p.tripFilter : undefined;
@@ -74,25 +76,40 @@ export function CountryView(p: Props) {
           </div>
         </div>
         <div className="side-scroll">
-          {p.tripCountries.length > 0 && <div className="list-head">Länder dieser Reise</div>}
-          {list.map((e, i) => {
-            const first = !e.trip && (i === 0 || !!list[i - 1]?.trip);
+          <div className="list-head">{p.bundle ? "Länder dieser Reise" : "Alle Länder"}</div>
+          {p.bundle && list.length === 0 && !p.deriving && (
+            <p className="country-empty">Noch kein Land mit Landesinfo in dieser Reise. Länder kommen aus Etappen, Orten und Abschnitten oder lassen sich unten hinzufügen.</p>
+          )}
+          {list.map((e) => {
             const c = COUNTRIES[e.id]!;
             const status = worstStatus(c.notes);
             return (
-              <div key={e.id}>
-                {first && <div className="list-head">Alle Länder</div>}
+              <div key={e.id} className="country-item">
                 <button className={`country-row${e.id === iso ? " active" : ""}`} onClick={() => { p.onCountry(e.id); setRegion(null); }}>
                   <Lamp status={status} />
                   <span className="country-name">{c.name}</span>
                   <span className="country-sub">
-                    {e.trip ? (e.trip.transit ? "Durchfahrt" : "Reiseland") : "nicht in dieser Reise"}
+                    {e.trip ? (e.trip.manual ? "von Hand hinzugefügt" : e.trip.transit ? "Durchfahrt" : "Reiseland") : "Landesinfo"}
                     {" · "}{statusText(status, c.notes.length)}
                   </span>
                 </button>
+                {p.countryEdit && e.trip && (
+                  <button className="country-remove" disabled={p.countryEdit.busy} onClick={() => p.countryEdit!.onRemove(e.id)}
+                    aria-label={`${c.name} aus der Reise entfernen`}
+                    title={e.trip.manual ? "Aus der Reise entfernen" : "Ausblenden (kommt aus der Route; lässt sich wieder hinzufügen)"}>×</button>
+                )}
               </div>
             );
           })}
+          {p.countryEdit && others.length > 0 && (
+            <div className="country-add">
+              <select aria-label="Land hinzufügen" value="" disabled={p.countryEdit.busy}
+                onChange={(ev) => { if (ev.target.value) p.countryEdit!.onAdd(ev.target.value); }}>
+                <option value="">+ Land hinzufügen …</option>
+                {others.map((id) => <option key={id} value={id}>{COUNTRIES[id]!.name}</option>)}
+              </select>
+            </div>
+          )}
           <div className="legend">
             <div><Lamp status="aktuell" /> aktuell</div>
             <div><Lamp status="faellig" /> Prüfung fällig</div>
