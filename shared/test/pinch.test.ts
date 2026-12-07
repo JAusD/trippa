@@ -55,16 +55,14 @@ test("checkOsm wertet die Overpass-Antwort aus", async () => {
   let body = "";
   const fetch = async (_u: string, init?: { body?: string }) => {
     body = init?.body ?? "";
-    return {
-      ok: true, status: 200, text: async () => "",
-      json: async () => ({
+    const data = {
         elements: [
           { type: "way", id: 1, tags: { highway: "unclassified", name: "Millfield Road", bridge: "yes", maxweight: "3" } },
           { type: "way", id: 2, tags: { highway: "primary", ref: "A68" } },
           { type: "way", id: 3, tags: { highway: "residential", name: "Station Road", maxweight: "18" } },
         ],
-      }),
     };
+    return { ok: true, status: 200, text: async () => JSON.stringify(data), json: async () => data };
   };
   const r = await checkOsm({ coords, vehicle, heavyT: 4.4, fetch });
   assert.match(decodeURIComponent(body), /^data=\[out:json\]/);
@@ -82,7 +80,8 @@ test("checkOsm fragt bei Überlastung den nächsten Server", async () => {
     asked.push(u);
     if (asked.length === 1) return { ok: false, status: 502, json: async () => ({}), text: async () => "" };
     if (asked.length === 2) throw new Error("Netzwerk");
-    return { ok: true, status: 200, text: async () => "", json: async () => ({ elements: [{ type: "way", id: 9, tags: { highway: "primary", ref: "A68", maxweight: "2" } }] }) };
+    const data = { elements: [{ type: "way", id: 9, tags: { highway: "primary", ref: "A68", maxweight: "2" } }] };
+    return { ok: true, status: 200, text: async () => JSON.stringify(data), json: async () => data };
   };
   const r = await checkOsm({ coords, vehicle, heavyT: 4.4, fetch });
   assert.equal(asked.length, 3);
@@ -122,4 +121,22 @@ test("Rechercheauftrag anlegen, erneuern, beantworten und entfernen", () => {
 
   b = applyChanges(b, [dropPinchCheck(b, 1, c.id, "anna")]);
   assert.equal(b.stages[0]!.pinchChecks.length, 0);
+});
+
+test("checkOsm: Fehlerseite statt JSON gilt als Serverstörung, nächster Server", async () => {
+  const asked: string[] = [];
+  const fetch = async (u: string) => {
+    asked.push(u);
+    const body = asked.length === 1
+      ? "<?xml version=\"1.0\"?><osm><remark>runtime error: open64: 0 Success /osm3s_osm_base Dispatcher_Client::request_read_and_idx::timeout. The server is probably too busy to handle your request.</remark></osm>"
+      : asked.length === 2
+        ? JSON.stringify({ elements: [], remark: "runtime error: Query timed out in \"query\" at line 1 after 26 seconds." })
+        : JSON.stringify({ elements: [{ type: "way", id: 5, tags: { highway: "primary", ref: "A9" } }] });
+    return { ok: true, status: 200, json: async () => JSON.parse(body), text: async () => body };
+  };
+  const r = await checkOsm({ coords, vehicle, heavyT: 4.4, fetch });
+  assert.equal(asked.length, 3);
+  assert.deepEqual(r.roads, ["A9"]);
+  const html = async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError("JSON.parse"); }, text: async () => "<html>Bad Gateway</html>" });
+  await assert.rejects(checkOsm({ coords, vehicle, heavyT: 4.4, fetch: html }), /Fehlerseite statt Daten bei allen 3 Servern/);
 });

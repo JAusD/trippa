@@ -150,6 +150,23 @@ export function assessTag(tag: string, raw: string, v: Vehicle, heavyT: number):
 }
 
 /**
+ * Liest eine Overpass-Antwort. Kein JSON (HTML- oder XML-Fehlerseite) oder ein Laufzeitfehler des Servers
+ * (Zeitlimit, Speicher) zählt als Serverstörung; dann wird der nächste Server gefragt.
+ */
+export function parseOverpass(text: string): { ok: true; json: { elements?: { type: string; id: number; tags?: Record<string, string> }[]; remark?: string } } | { ok: false; reason: string } {
+  let json: any;
+  try { json = JSON.parse(text); } catch {
+    const busy = /too busy|rate_limited|timeout|Dispatcher/i.test(text);
+    return { ok: false, reason: busy ? "Server überlastet (Fehlerseite statt Daten)" : "Server lieferte eine Fehlerseite statt Daten" };
+  }
+  if (!json || typeof json !== "object") return { ok: false, reason: "Server lieferte unbrauchbare Daten" };
+  if (typeof json.remark === "string" && /runtime error|timed out|out of memory/i.test(json.remark)) {
+    return { ok: false, reason: "Server hat die Abfrage abgebrochen (überlastet)" };
+  }
+  return { ok: true, json };
+}
+
+/**
  * Prüft einen Abschnitt in OpenStreetMap: Gewichts-, Höhen-, Längen- und Breitenbeschränkungen, Lkw-Verbote
  * und die Straßennamen (für den Rechercheauftrag). Gesendet werden nur die Koordinaten des Abschnitts.
  */
@@ -157,7 +174,8 @@ export async function checkOsm(o: { coords: [number, number][]; vehicle: Vehicle
   const f: Fetch = o.fetch ?? (globalThis.fetch as unknown as Fetch);
   const urls = o.urls ?? (o.url ? [o.url] : OVERPASS_URLS);
   const body = "data=" + encodeURIComponent(overpassQuery(o.coords));
-  let res: Awaited<ReturnType<Fetch>> | undefined;
+  type OverpassJson = { elements?: { type: string; id: number; tags?: Record<string, string> }[]; remark?: string };
+  let j: OverpassJson | undefined;
   let last = "", tried = 0;
   for (const url of urls) {
     tried++;
@@ -169,7 +187,14 @@ export async function checkOsm(o: { coords: [number, number][]; vehicle: Vehicle
     const timer = setTimeout(() => ctl.abort(), o.timeoutMs ?? OVERPASS_TIMEOUT_MS);
     try {
       const r = await f(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body, signal: ctl.signal });
-      if (r.ok) { res = r; break; }
+      if (r.ok) {
+        // erst als Text lesen: überlastete Server antworten teils mit 200 und einer HTML- oder XML-Fehlerseite
+        const text = await r.text();
+        const parsed = parseOverpass(text);
+        if (parsed.ok) { j = parsed.json; break; }
+        last = parsed.reason;
+        continue;
+      }
       last = r.status === 429 ? "zu viele Anfragen" : r.status >= 500 ? `Server überlastet (Fehler ${r.status})` : `Fehler ${r.status}`;
       if (r.status < 500 && r.status !== 429) break; // Fehler in der Abfrage selbst: andere Server helfen nicht
     } catch (e) {
@@ -180,10 +205,9 @@ export async function checkOsm(o: { coords: [number, number][]; vehicle: Vehicle
       o.signal?.removeEventListener("abort", onAbort);
     }
   }
-  if (!res) {
+  if (!j) {
     throw new Error(`OpenStreetMap-Prüfung gerade nicht möglich: ${last}${tried > 1 ? ` bei allen ${tried} Servern` : ""}. Das liegt an den öffentlichen OSM-Servern, nicht an trippa. Bitte in ein bis zwei Minuten erneut versuchen.`);
   }
-  const j = await res.json() as { elements?: { type: string; id: number; tags?: Record<string, string> }[] };
   const re = new RegExp(RESTRICTION_KEYS);
   const findings: OsmFinding[] = [];
   const roads: string[] = [];
