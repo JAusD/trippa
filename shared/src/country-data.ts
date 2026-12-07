@@ -1,4 +1,4 @@
-import { Country, type Country as CountryT } from "./countries.js";
+import { Country, type Country as CountryT } from "./schema.js";
 
 /**
  * Erste Landesinfos (Phase 1). Die Hinweise sind von Hand recherchiert; jeder trägt seine Quelle
@@ -297,4 +297,36 @@ export const COUNTRIES: Record<string, CountryT> = Object.fromEntries(
   raw.map((c) => [c.id, Country.parse(c)]),
 );
 
-export const countryName = (iso: string): string => COUNTRIES[iso]?.name ?? iso.toUpperCase();
+/** Länder Europas (ISO klein), zur Auswahl in der Landesinfo. */
+export const EUROPE = [
+  "ad", "al", "at", "ba", "be", "bg", "by", "ch", "cy", "cz", "de", "dk", "ee", "es", "fi", "fo", "fr", "gb", "gi", "gr",
+  "hr", "hu", "ie", "is", "it", "li", "lt", "lu", "lv", "mc", "md", "me", "mk", "mt", "nl", "no", "pl", "pt", "ro", "rs",
+  "ru", "se", "si", "sk", "sm", "tr", "ua", "va", "xk",
+];
+
+let names: Intl.DisplayNames | null | undefined;
+/** Deutscher Name eines Landes: aus der Landesinfo, sonst aus Intl (Browser und Node). */
+export function countryName(iso: string, trip?: { countryInfo?: CountryT[] }): string {
+  const known = trip?.countryInfo?.find((c) => c.id === iso)?.name ?? COUNTRIES[iso]?.name;
+  if (known) return known;
+  if (names === undefined) { try { names = new Intl.DisplayNames(["de"], { type: "region" }); } catch { names = null; } }
+  try { return (iso === "xk" ? "Kosovo" : names?.of(iso.toUpperCase())) ?? iso.toUpperCase(); } catch { return iso.toUpperCase(); }
+}
+
+/**
+ * Landesinfo eines Landes für eine Reise: mitgelieferte Hinweise (COUNTRIES) plus die von Claude recherchierten
+ * (`trip.countryInfo`). Gleiche Hinweis-ID: der neuere Prüfstand gewinnt. Ohne beides: undefined.
+ */
+export function countryFor(iso: string, trip?: { countryInfo?: CountryT[] }): CountryT | undefined {
+  const base = COUNTRIES[iso];
+  const res = trip?.countryInfo?.find((c) => c.id === iso);
+  if (!res) return base;
+  if (!base) return res;
+  const notes = new Map(base.notes.map((n) => [n.id, n]));
+  for (const n of res.notes) {
+    const old = notes.get(n.id);
+    if (!old || n.checkedAt >= old.checkedAt) notes.set(n.id, n);
+  }
+  const regions = [...base.regions, ...res.regions.filter((r) => !base.regions.some((x) => x.id === r.id))];
+  return { ...base, regions, basics: { ...base.basics, ...res.basics }, notes: [...notes.values()] };
+}

@@ -1,4 +1,4 @@
-import type { Advisory } from "./countries.js";
+import type { Advisory } from "./schema.js";
 
 /**
  * Amtliche Reisehinweise abrufen.

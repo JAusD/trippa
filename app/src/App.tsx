@@ -13,7 +13,7 @@ import type { Change } from "@trippa/shared/browser";
 import { addStage, deleteChanges, draftToChanges, poiDraft, stageDraft, stayDraft, type Draft } from "./Editor";
 import { createTrip, deleteTrip, save as saveChanges } from "./write";
 import { TripManager, type ManagerTab } from "./TripManager";
-import { addTask, addTripCountry, chosenCountries, removeTripCountry, defaultVehicle, deleteTask, openTaskCount, prefsText, sectionDayText, sectionOf, sectionView, sectionsOf, setTaskStatus, tripNoteFilter, tripPets, tripTasks, type NoteFilter, type TaskItem, type Trip, type TripTask } from "@trippa/shared/browser";
+import { addTask, addTripCountry, dropCountryRequest, requestCountryResearch, chosenCountries, removeTripCountry, defaultVehicle, deleteTask, openTaskCount, prefsText, sectionDayText, sectionOf, sectionView, sectionsOf, setTaskStatus, tripNoteFilter, tripPets, tripTasks, type NoteFilter, type TaskItem, type Trip, type TripTask } from "@trippa/shared/browser";
 import { initialPoiFilter, initialStayFilter, poiVisible, stayVisible, type PoiFilter, type Selection, type StayFilter, type Tab } from "./model";
 import { CountryView, type TaskApi } from "./CountryView";
 import { TasksView } from "./TasksView";
@@ -278,6 +278,8 @@ export function App() {
     busy,
     onAdd: (iso: string) => { void taskChange(() => addTripCountry(bundle, iso, by)); setCountryId(iso); },
     onRemove: (iso: string) => { void taskChange(() => removeTripCountry(bundle, iso, by, derivedCountries.some((c) => c.id === iso))); },
+    onRequest: (iso: string, note?: string) => { void taskChange(() => requestCountryResearch(bundle, iso, note, by)); },
+    onDropRequest: (iso: string) => { void taskChange(() => dropCountryRequest(bundle, iso, by)); },
   } : undefined;
   const taskApi: TaskApi | undefined = canEdit && bundle
     ? { byId: new Map(taskItems.map((i) => [i.task.id, i])), busy, onStatus: onTaskStatus }

@@ -13,5 +13,6 @@ export * from "./sections.js";
 export * from "./countries.js";
 export * from "./country-data.js";
 export * from "./country-geo.js";
+export * from "./country-research.js";
 export * from "./advisory.js";
 export * from "./tasks.js";

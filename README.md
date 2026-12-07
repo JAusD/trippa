@@ -134,6 +134,10 @@ Die Titelleiste hat den Knopf **Länder**: links die Länderliste (die Länder d
 - **Haustiere** pflegt man unter „Reisen & Fahrzeuge“ → Haustiere: Art (Hund, Katze), Name, Rasse, Gewicht (`trip.pets`). Hinweise können nach Art (`appliesTo.species`, `dog`) und Gewicht (`petOverKg`) gelten; passt die eingetragene Rasse zu einem Hinweis (`breeds`, z. B. verbotene Hundetypen), trägt die Karte ein rotes Etikett „betrifft evtl. Rex“. Alte Reisen ohne Tiere nutzen weiter „mit Hund“ am Fahrzeug.
 - **Wohnmobil**: Strom (Steckdosen, Adapter, Polarität), Gas (Flaschen tauschen, mieten, Adapter, Autogas-Anschluss) und Trinkwasser je Land.
 
+### Recherche über Claude
+
+Die Länderliste zeigt alle Länder der Reise, auch solche ohne Landesinfo (leerer Kreis). Hinzufügen lässt sich jedes Land Europas. Für ein Land ohne Landesinfo kopiert **Auftrag für Claude kopieren** einen kurzen Auftrag; in Claude Desktop mit dem trippa-MCP-Server eingefügt, ruft Claude `list_country_research` auf (Länder der Reise mit Stand, Fahrzeug, Haustiere, Reisemonate und die ausführliche Anleitung `COUNTRY_RESEARCH_GUIDE` in `shared/src/country-research.ts`), recherchiert alle Kapitel inklusive Haustiere und Wohnmobil mit Quelle und Prüfdatum und speichert mit `save_country_info`. Das Ergebnis liegt in der Reise (`trip.countryInfo`) und ergänzt die mitgelieferten Hinweise; neue Reisen übernehmen es von der offenen Reise. Für Länder mit Landesinfo gibt es **Neu recherchieren lassen …** mit optionaler Frage (`trip.countryRequests`).
+
 ### Aufgaben
 
 Hinweise mit Aufgabe (z. B. „ETA beantragen“, „Crit’Air-Plakette bestellen“) sind mit **Aufgabe** markiert und lassen sich direkt auf der Karte abhaken oder als „entfällt für diese Reise“ markieren. Alle Aufgaben der Reise stehen unter **Aufgaben** in der Titelleiste (mit Zahl der offenen), getrennt nach „vor der Reise“ und „unterwegs“; dort kommen auch eigene Aufgaben dazu.

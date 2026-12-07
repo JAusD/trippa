@@ -12,6 +12,96 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum als JJJJ-MM-TT");
 
 export const Link = z.object({ label: z.string().min(1), url: z.url() });
 
+// ---------- Landesinfo (Hinweise je Land; Anzeige und Logik in countries.ts) ----------
+
+export const PetSpecies = z.enum(["hund", "katze"]);
+export type PetSpecies = z.infer<typeof PetSpecies>;
+
+/** Kapitel einer Landesinfo, in dieser Reihenfolge angezeigt. */
+export const COUNTRY_TOPICS = [
+  "sicherheit", "notfall", "einreise", "verkehr", "umweltzonen",
+  "maut", "faehren", "nahverkehr", "wohnmobil", "haustiere", "alltag", "gesundheit",
+] as const;
+export const CountryTopic = z.enum(COUNTRY_TOPICS);
+export type CountryTopic = (typeof COUNTRY_TOPICS)[number];
+
+/** Ein einzelner Hinweis zu einem Land. Ohne Quelle gibt es keinen Hinweis. */
+export const CountryNote = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "nur Kleinbuchstaben, Ziffern und Bindestriche"),
+  topic: CountryTopic,
+  /** Teilgebiet (z. B. "sct"); fehlt = gilt im ganzen Land. */
+  region: z.string().optional(),
+  title: z.string().min(1),
+  text: z.string().min(1),
+  /** Gilt nur für bestimmte Reisen; fehlende Angabe heißt „gilt immer“. */
+  appliesTo: z.object({
+    /** Nur ab diesem zulässigen Gesamtgewicht (t). */
+    overWeightT: z.number().positive().optional(),
+    /** Nur mit Hund an Bord. */
+    dog: z.boolean().optional(),
+    /** Nur mit einem Tier dieser Arten an Bord (z. B. ["hund", "katze"]). */
+    species: z.array(PetSpecies).min(1).optional(),
+    /** Nur mit einem Tier über diesem Gewicht (kg); Tiere ohne Gewichtsangabe zählen mit. */
+    petOverKg: z.number().positive().optional(),
+    /** Nur in diesen Monaten (1–12), z. B. Winterreifen. */
+    months: z.array(z.number().int().min(1).max(12)).optional(),
+  }).optional(),
+  validUntil: isoDate.optional(),
+  /**
+   * Rassen bzw. Typen, die der Hinweis besonders betrifft (Kleinbuchstaben, Teilwort genügt). Gefiltert wird danach
+   * nicht, weil Behörden oft nach Aussehen entscheiden; die App markiert aber Tiere, deren Rasse passt.
+   */
+  breeds: z.array(z.string().min(2)).optional(),
+  /** Hinweis mit Aufgabe (z. B. „ETA beantragen“): erscheint abhakbar und in der Aufgabenliste der Reise. */
+  todo: z.object({
+    text: z.string().min(1),
+    when: z.enum(["vorher", "unterwegs"]).default("vorher"),
+  }).optional(),
+  sources: z.array(Link).min(1, "mindestens eine Quelle"),
+  checkedAt: isoDate,
+  checkedBy: z.string().min(1),
+  verified: Verified.default("web"),
+  /** Prüffrist in Monaten; ohne Angabe gilt die Frist des Kapitels. */
+  reviewMonths: z.number().int().positive().optional(),
+});
+export type CountryNote = z.infer<typeof CountryNote>;
+
+/** Warnstatus aus einer amtlichen Quelle (Auswärtiges Amt, FCDO). */
+export const Advisory = z.object({
+  provider: z.enum(["aa", "fcdo"]),
+  level: z.enum(["keine", "teilwarnung", "warnung", "situation", "unbekannt"]),
+  /** Stand der Quelle (ISO-Zeit), soweit sie ihn nennt. */
+  sourceUpdatedAt: z.string().optional(),
+  fetchedAt: z.string(),
+  url: z.url(),
+  /** Kurzer Änderungshinweis der Quelle (FCDO `change_description`). */
+  summary: z.string().optional(),
+});
+export type Advisory = z.infer<typeof Advisory>;
+
+export const Country = z.object({
+  /** ISO-3166-1-Alpha-2 in Kleinbuchstaben, z. B. "gb". */
+  id: z.string().regex(/^[a-z]{2}$/),
+  name: z.string().min(1),
+  regions: z.array(z.object({ id: z.string().min(1), name: z.string().min(1) })).default([]),
+  basics: z.object({
+    drivingSide: z.enum(["links", "rechts"]).optional(),
+    currency: z.string().optional(),
+    emergency: z.string().optional(),
+  }).default({}),
+  notes: z.array(CountryNote).default([]),
+});
+export type Country = z.infer<typeof Country>;
+
+/** Auftrag an Claude, die Landesinfo eines Landes (neu) zu recherchieren. Erledigt über den MCP-Server. */
+export const CountryRequest = z.object({
+  country: z.string().regex(/^[a-z]{2}$/),
+  note: z.string().optional(),
+  requestedAt: z.string(),
+  requestedBy: z.string(),
+});
+export type CountryRequest = z.infer<typeof CountryRequest>;
+
 export const Category = z.object({
   key: z.string().min(1),
   label: z.string().min(1),
@@ -170,7 +260,7 @@ export const TripTask = z.object({
  */
 export const Pet = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "nur Kleinbuchstaben, Ziffern und Bindestriche"),
-  species: z.enum(["hund", "katze"]),  // gleiche Werte wie PetSpecies in countries.ts
+  species: PetSpecies,
   name: z.string().min(1),
   /** Rasse oder Mischung, frei eingegeben (z. B. „Labrador-Mix“). */
   breed: z.string().optional(),
@@ -216,6 +306,13 @@ export const Trip = Meta.extend({
     add: z.array(z.string().regex(/^[a-z]{2}$/)).default([]),
     hide: z.array(z.string().regex(/^[a-z]{2}$/)).default([]),
   }).default({ add: [], hide: [] }),
+  /**
+   * Von Claude recherchierte Landesinfos (über den MCP-Server, save_country_info). Ergänzen die mitgelieferten
+   * Hinweise in country-data.ts; bei gleicher Hinweis-ID gilt der neuere Stand (countryFor in country-data.ts).
+   */
+  countryInfo: z.array(Country).default([]),
+  /** Offene Rechercheaufträge (Länder, die neu recherchiert werden sollen). */
+  countryRequests: z.array(CountryRequest).default([]),
   poiCategories: z.array(Category),
   stayTypes: z.array(Category),
   note: z.string().optional(),
