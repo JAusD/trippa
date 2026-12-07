@@ -59,6 +59,8 @@ export function normalizeTrip<T extends Partial<TripT>>(t: T): T & TripT {
     ...t, vehicles, defaultVehicleId,
     // Reisen von vor den Abschnitten haben das Feld nicht
     sections: [...(t.sections ?? [])].sort((a, b) => a.startDay - b.startDay),
+    // Reisen von vor der Aufgabenliste
+    tasks: t.tasks ?? [],
     members: t.members ?? [], poiCategories: t.poiCategories ?? [], stayTypes: t.stayTypes ?? [],
   } as T & TripT;
 }

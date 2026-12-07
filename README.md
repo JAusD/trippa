@@ -128,7 +128,15 @@ Die Titelleiste hat den Knopf **Länder**: links die Länderliste (die Länder d
 - **Jeder Hinweis trägt seine Quelle und ein Prüfdatum.** Daraus rechnet die App die Ampel: grün aktuell, gelb Prüfung fällig (letzter Monat der Frist), rot veraltet. Die Fristen je Kapitel stehen in `shared/src/countries.ts` (`TOPIC_MONTHS`), die Hinweise selbst in `shared/src/country-data.ts`. Verbindlich ist immer die verlinkte Quelle.
 - **Teilgebiete**: Schottland, England, Wales und Nordirland haben eigene Hinweise (Promillegrenze, Umweltzonen, Fähren). Ohne Auswahl stehen alle da, jeder mit seinem Gebiet; die Auswahl oben rechts schränkt ein.
 - **Länder der Reise** werden aus den Etappenpunkten, Plätzen und Zielen berechnet (`@rapideditor/country-coder`, lokal und ohne Serverabfrage) und um die Länder der Abschnitte ergänzt. Nur durchfahrene Länder sind als „Durchfahrt“ gekennzeichnet.
+- **Infokarten** lassen sich einzeln oder alle auf einmal einklappen (bleibt gespeichert). Die Kopfzeile zeigt auch eingeklappt die Ampel, den Gültigkeitsbereich und den Stand der Aufgabe.
+- **Gültigkeitsbereich**: Gilt ein Hinweis nur in einem Teilgebiet, nur für bestimmte Fahrzeuge, Monate oder bis zu einem Datum, trägt die Karte ein orangefarbenes Etikett („nur in Schottland“), einen Rand und aufgeklappt einen Hinweisbalken.
 - **Filter**: Standardmäßig erscheinen nur Hinweise, die zum Standardfahrzeug, zum Hund und zur Reisezeit passen (z. B. Tempolimit über 3,5 t, Winterreifen). Der Haken darüber zeigt wieder alles.
+
+### Aufgaben
+
+Hinweise mit Aufgabe (z. B. „ETA beantragen“, „Crit’Air-Plakette bestellen“) sind mit **Aufgabe** markiert und lassen sich direkt auf der Karte abhaken oder als „entfällt für diese Reise“ markieren. Alle Aufgaben der Reise stehen unter **Aufgaben** in der Titelleiste (mit Zahl der offenen), getrennt nach „vor der Reise“ und „unterwegs“; dort kommen auch eigene Aufgaben dazu.
+
+Vorschläge aus der Landesinfo entstehen aus den Ländern und Teilgebieten der Reise und werden erst gespeichert, wenn jemand sie abhakt (`trip.tasks`, mit Verweis auf den Hinweis). Eigene Aufgaben lassen sich löschen, Aufgaben aus der Landesinfo nur als „entfällt“ markieren. Logik in `shared/src/tasks.ts`, Bearbeitungsschritte `setTaskStatus`, `addTask`, `deleteTask` in `shared/src/edit.ts`.
 
 ### Reisewarnungen
 

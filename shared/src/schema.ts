@@ -147,6 +147,23 @@ export const TripSection = z.object({
   note: z.string().optional(),
 });
 
+/**
+ * Aufgabe einer Reise, z. B. „ETA beantragen“. Eigene Aufgaben tragen keine Quelle; Aufgaben aus der Landesinfo
+ * verweisen auf ihren Hinweis (`source`). Solche Vorschläge erscheinen in der Liste, auch wenn sie hier noch fehlen;
+ * gespeichert wird ein Eintrag erst, wenn jemand ihn abhakt oder als „entfällt“ markiert.
+ */
+export const TripTask = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "nur Kleinbuchstaben, Ziffern und Bindestriche"),
+  text: z.string().min(1),
+  status: z.enum(["offen", "erledigt", "entfaellt"]).default("offen"),
+  /** Vor der Reise oder unterwegs zu erledigen. */
+  when: z.enum(["vorher", "unterwegs"]).default("vorher"),
+  /** Herkunft aus der Landesinfo: Land (ISO klein) und ID des Hinweises. */
+  source: z.object({ country: z.string().regex(/^[a-z]{2}$/), noteId: z.string().min(1) }).optional(),
+  doneAt: z.string().optional(),
+  doneBy: z.string().optional(),
+});
+
 /** Felder, die jeder gespeicherte Eintrag trägt (für Zusammenführen und Anzeige „wer hat was geändert“). */
 export const Meta = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "nur Kleinbuchstaben, Ziffern und Bindestriche"),
@@ -172,6 +189,8 @@ export const Trip = Meta.extend({
   defaultMap: z.string().default("google"),
   /** Abschnitte der Reise (z. B. je Land) mit eigener Karte und eigenen Datenquellen; leer = keine Unterteilung. */
   sections: z.array(TripSection).default([]),
+  /** Aufgaben der Reise (eigene und abgehakte aus der Landesinfo). */
+  tasks: z.array(TripTask).default([]),
   poiCategories: z.array(Category),
   stayTypes: z.array(Category),
   note: z.string().optional(),
@@ -257,6 +276,7 @@ export type RoutePrefs = z.infer<typeof RoutePrefs>;
 export type VehicleProfile = z.infer<typeof VehicleProfile>;
 export type Trip = z.infer<typeof Trip>;
 export type TripSection = z.infer<typeof TripSection>;
+export type TripTask = z.infer<typeof TripTask>;
 export type Stage = z.infer<typeof Stage>;
 export type StageRoute = z.infer<typeof StageRoute>;
 export type PinchCheck = z.infer<typeof PinchCheck>;
