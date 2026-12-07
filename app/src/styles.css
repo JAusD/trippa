@@ -44,10 +44,12 @@ code { font-size: 12px; background: var(--paper-2); padding: 1px 4px; border-rad
 .err { color: var(--route); }
 
 .body { flex: 1; display: flex; min-height: 0; }
-.side-wrap { width: 390px; flex: none; overflow: hidden; transition: width .2s ease; border-right: 1px solid var(--line); }
+/* Seitenleiste und Karte als getrennte Mal-Bereiche: das ständige Neuzeichnen der Karte beim Zoomen
+   darf die Leiste nicht mit neu zeichnen (Firefox ließ Teile der Leiste und die Zoomknöpfe verschwinden) */
+.side-wrap { width: 390px; flex: none; overflow: hidden; transition: width .2s ease; border-right: 1px solid var(--line); isolation: isolate; contain: layout paint; }
 .side-wrap.closed { width: 0; border-right: 0; }
 .side { width: 390px; height: 100%; display: flex; flex-direction: column; background: var(--paper); }
-.map-wrap { flex: 1; position: relative; min-width: 0; }
+.map-wrap { flex: 1; position: relative; min-width: 0; isolation: isolate; contain: layout paint; }
 .mapbox { position: absolute; inset: 0; z-index: 0; background: #aac3d1; } /* eigener Stapelkontext: Marker bleiben unter den Overlays */
 
 /* Knopf zum Ein-/Ausklappen der Seitenleiste, am linken Kartenrand */
@@ -55,7 +57,8 @@ code { font-size: 12px; background: var(--paper-2); padding: 1px 4px; border-rad
 .side-toggle:hover { background: var(--paper-2); }
 
 /* Filter-Overlay über der Karte */
-.overlay { position: absolute; z-index: 4; background: color-mix(in srgb, var(--card) 94%, transparent); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.18); backdrop-filter: blur(4px); }
+.overlay { position: absolute; z-index: 4; background: color-mix(in srgb, var(--card) 97%, transparent); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.18); }
+/* kein backdrop-filter: über der WebGL-Karte führt er in Firefox und Safari beim Zoomen zu Darstellungsfehlern */
 .filter-overlay { left: 32px; top: 10px; width: max-content; min-width: 260px; max-width: calc(100% - 90px); max-height: calc(100% - 20px); overflow-y: auto; }
 .ov-head { display: flex; align-items: center; gap: 8px; padding: 5px 6px; flex-wrap: nowrap; white-space: nowrap; }
 .ov-tabs button { font-family: var(--head); font-size: 14px; font-weight: 600; text-transform: uppercase; }
