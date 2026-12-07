@@ -1,5 +1,5 @@
 import {
-  DEFAULT_ROUTE_PREFS, ITEM_SCHEMAS, Trip, type Vehicle, type VehicleProfile, type ItemKind, type Stage, type ItemOf, type TripBundle, type Trip as TripT,
+  DEFAULT_ROUTE_PREFS, ITEM_SCHEMAS, Trip, type TripSection, type Vehicle, type VehicleProfile, type ItemKind, type Stage, type ItemOf, type TripBundle, type Trip as TripT,
 } from "./schema.js";
 
 /**
@@ -58,7 +58,7 @@ export function normalizeTrip<T extends Partial<TripT>>(t: T): T & TripT {
   return {
     ...t, vehicles, defaultVehicleId,
     // Reisen von vor den Abschnitten haben das Feld nicht
-    sections: [...(t.sections ?? [])].sort((a, b) => a.startDay - b.startDay),
+    sections: normalizeSections(t),
     // Reisen von vor der Aufgabenliste
     tasks: t.tasks ?? [],
     // Reisen von vor den Haustieren
@@ -67,6 +67,31 @@ export function normalizeTrip<T extends Partial<TripT>>(t: T): T & TripT {
     countryChoice: { add: t.countryChoice?.add ?? [], hide: t.countryChoice?.hide ?? [] },
     members: t.members ?? [], poiCategories: t.poiCategories ?? [], stayTypes: t.stayTypes ?? [],
   } as T & TripT;
+}
+
+const plusDays = (iso: string, n: number) => {
+  const d = new Date(iso + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+/**
+ * Abschnitte mit Zeitraum, nach Beginn sortiert. Abschnitte aus der ersten Version haben nur `startDay` und reichten
+ * bis vor den nächsten; der erste galt ab Tag 1. Daraus werden hier Daten (Tag n = Reisebeginn + n − 1).
+ */
+function normalizeSections(t: Partial<TripT>): TripSection[] {
+  const raw = t.sections ?? [];
+  if (!raw.length) return [];
+  const start = t.startDate ?? "2000-01-01", end = t.endDate ?? start;
+  const legacy = [...raw].filter((s) => !s.startDate || !s.endDate).sort((a, b) => (a.startDay ?? 1) - (b.startDay ?? 1));
+  const fixed = raw.map((s) => {
+    if (s.startDate && s.endDate) return s;
+    const i = legacy.indexOf(s), next = legacy[i + 1];
+    const from = i === 0 ? start : plusDays(start, (s.startDay ?? 1) - 1);
+    const to = next ? plusDays(start, (next.startDay ?? 1) - 2) : end;
+    return { ...s, startDate: s.startDate ?? from, endDate: s.endDate ?? (to < from ? from : to) };
+  });
+  return fixed.sort((a, b) => a.startDate!.localeCompare(b.startDate!));
 }
 
 export function normalizeBundle(b: TripBundle): TripBundle {
