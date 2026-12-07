@@ -73,7 +73,24 @@ test("checkOsm wertet die Overpass-Antwort aus", async () => {
   assert.equal(r.findings[0]!.relevant, true);
   assert.equal(r.findings[0]!.name, "Millfield Road, Brücke");
   assert.equal(r.findings[0]!.osm, "way/1");
-  await assert.rejects(checkOsm({ coords, vehicle, heavyT: 4.4, fetch: async () => ({ ok: false, status: 429, json: async () => ({}), text: async () => "" }) }), /zu viele Anfragen/);
+  await assert.rejects(checkOsm({ coords, vehicle, heavyT: 4.4, fetch: async () => ({ ok: false, status: 429, json: async () => ({}), text: async () => "" }) }), /zu viele Anfragen bei allen 3 Servern/);
+});
+
+test("checkOsm fragt bei Überlastung den nächsten Server", async () => {
+  const asked: string[] = [];
+  const fetch = async (u: string) => {
+    asked.push(u);
+    if (asked.length === 1) return { ok: false, status: 502, json: async () => ({}), text: async () => "" };
+    if (asked.length === 2) throw new Error("Netzwerk");
+    return { ok: true, status: 200, text: async () => "", json: async () => ({ elements: [{ type: "way", id: 9, tags: { highway: "primary", ref: "A68", maxweight: "2" } }] }) };
+  };
+  const r = await checkOsm({ coords, vehicle, heavyT: 4.4, fetch });
+  assert.equal(asked.length, 3);
+  assert.equal(r.findings[0]!.relevant, true);
+  // Fehler in der Abfrage (400): kein weiterer Server
+  const asked2: string[] = [];
+  await assert.rejects(checkOsm({ coords, vehicle, heavyT: 4.4, fetch: async (u: string) => { asked2.push(u); return { ok: false, status: 400, json: async () => ({}), text: async () => "" }; } }), /Fehler 400/);
+  assert.equal(asked2.length, 1);
 });
 
 test("Rechercheauftrag anlegen, erneuern, beantworten und entfernen", () => {

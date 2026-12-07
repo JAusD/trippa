@@ -86,7 +86,8 @@ export function useRoutes(bundle: TripBundle | null, onCommit: ((c: Change[]) =>
     const m = new Map<string, RouteResult>();
     for (const [k, v] of Object.entries(loadCache())) {
       const { polyline, ...rest } = v;
-      m.set(k, { ...rest, coords: decodePolyline(polyline, 5) });
+      // Einträge aus älteren Versionen haben noch keine Teilstrecken bzw. Hinweise
+      m.set(k, { ...rest, legs: rest.legs ?? [], warnings: rest.warnings ?? [], coords: decodePolyline(polyline, 5) });
     }
     setMem(m);
   }, [bundle?.trip.id]);
