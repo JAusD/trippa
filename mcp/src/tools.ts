@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  AMENITY_ICONS, DogPolicy, Poi, Priority, Stage, Stay, Trip, Vehicle, VehicleProfile, defaultVehicle, newTrip, prefsText, stageVehicle, tripWith, sectionOf, sectionDayText, sectionsOf, sectionView, stageProviders, putSection, deleteSection, sectionIssues, dayInSection, handoverAt, applyChanges,
+  AMENITY_ICONS, DogPolicy, SourceKind, Poi, Priority, Stage, Stay, Trip, Vehicle, VehicleProfile, defaultVehicle, newTrip, prefsText, stageVehicle, tripWith, sectionOf, sectionDayText, sectionsOf, sectionView, stageProviders, putSection, deleteSection, sectionIssues, dayInSection, handoverAt, applyChanges,
   NO_DIMENSIONS, PROVIDER_INFO, PinchCause, answerPinchCheck, googleMapsLink, osmLink, ROUTE_PROVIDERS, applyPatch, computeRoute, distanceKm, isStale, routePoints, routeWeights, slugify, storeRoute, toKml,
   COUNTRY_RESEARCH_GUIDE, Country, chosenCountries, loadCoder, normalizeTrip, researchContext, researchState, saveCountryInfo, tripCountries,
   type ItemKind, type RouteKeys, type RouteProviderId, type Store, type TripBundle,
@@ -465,7 +465,7 @@ export const TOOLS = [
       countries: z.array(z.string()).optional().describe("ISO-Kürzel, z. B. FR"),
       map: z.string().optional().describe("Karte der App: google, google-sat, osm, hell, topo"),
       routeProviders: z.array(z.enum(ROUTE_PROVIDERS)).optional(),
-      staySources: z.array(z.enum(["park4night", "ioverlander", "eigene", "andere"])).optional(),
+      staySources: z.array(SourceKind).optional(),
       parkingSource: z.enum(["auto", "osm", "google"]).optional().describe("Quelle der Parkplatzsuche der App: auto (OpenStreetMap, bei Ausfall Google), osm, google; ohne Angabe wie die Reise"),
       note: z.string().optional(),
     },

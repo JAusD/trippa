@@ -16,7 +16,8 @@
     "backup": "node tools/dist/backup.js",
     "watcher": "node tools/dist/research-watcher.js",
     "mcp": "node mcp/dist/main.js",
-    "app": "npm run build -w shared && npm run dev -w app"
+    "app": "npm run build -w shared && npm run dev -w app",
+    "browser:build": "node tools/dist/build-browser.js"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

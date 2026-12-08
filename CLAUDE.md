@@ -10,5 +10,6 @@
 - Jede Änderung an Daten läuft über ein Zod-Schema (`applyPatch` bzw. `X.parse`) und setzt `updatedAt` und `updatedBy`.
 - Tests: `npm test` (Node-Testrunner mit tsx). Vor jedem Commit `npm run build && npm test`.
 - Nie Dienstkonto-Dateien, `.env` oder Reisedaten aus `data/` committen. Das Repository ist öffentlich.
+- Plätze aus Portalen übernehmen (Searchforsites, Campercontact, park4night, PiNCAMP): Auslesen in `shared/src/site-capture.ts` (`extractSite`, `collectPage` müssen eigenständig bleiben, werden als Quelltext verbaut), lokaler Eingangskorb in `shared/src/inbox.ts`, Formular in der App über `captureDraft`. Nach Änderungen am Auslesen `npm run browser:build` (Dateien in `tools/browser/`). Nie Zugangsdaten speichern oder Portale serverseitig abfragen. Siehe `docs/plaetze-uebernehmen.md`.
 - Park4Night: keine Massenabfragen, keine Beschreibungstexte oder Fotos übernehmen; nur ID, Link und Planungsmerkmale.
 - Darstellung orientiert sich an der Schottland-2027-Karte: Must/Should/Could als Markergröße, Kategorie als Farbe plus Icon (Lucide), Plätze als Rauten mit Typfarbe.

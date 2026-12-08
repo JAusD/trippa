@@ -39,6 +39,8 @@ npm run app
 - **Lokal** (ohne `app/.env.local`): liest die Reisen aus `./data/*.json`, nur Anzeige. Zum Ausprobieren: `TRIPPA_STORE=file npm run import:schottland -- <schottland-2027.html>`.
 - **Firestore** (mit `app/.env.local`, siehe [Schritt 3b](docs/firebase-einrichtung.md#3b-web-app-registrieren-zugangsdaten-für-die-desktop-app)): Google-Login, Daten live aus der zentralen Datenbank.
 
+Plätze aus Searchforsites, Campercontact, park4night und PiNCAMP mit einem Klick übernehmen (Lesezeichen, Tampermonkey-Script oder Browser-Erweiterung): [Plätze übernehmen](docs/plaetze-uebernehmen.md).
+
 Ein Installer (Tauri) folgt in Phase 6; bis dahin läuft die App im Browser über den Entwicklungsserver.
 
 ## MCP-Server einbinden

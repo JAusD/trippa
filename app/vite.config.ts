@@ -4,7 +4,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { userInfo } from "node:os";
 import type { IncomingMessage } from "node:http";
-import { FileStore, ITEM_KINDS, ITEM_SCHEMAS, Trip, type ItemKind } from "@trippa/shared";
+import { CaptureInbox, FileStore, ITEM_KINDS, ITEM_SCHEMAS, Trip, inboxHandler, type ItemKind } from "@trippa/shared";
 
 /**
  * Lokaler Modus ohne Firebase: liefert die JSON-Dateien aus TRIPPA_DATA_DIR (Standard ../data)
@@ -22,6 +22,9 @@ function localData(): Plugin {
   return {
     name: "trippa-local-data",
     configureServer(server) {
+      // Eingangskorb für Plätze aus Stellplatz-Portalen (Lesezeichen, Tampermonkey, Erweiterung), siehe shared/src/inbox.ts
+      const inbox = inboxHandler(new CaptureInbox(resolve(process.env.TRIPPA_INBOX_DIR ?? resolve(dir, "inbox"))));
+      server.middlewares.use("/api/inbox", (req, res) => { void inbox(req, res); });
       server.middlewares.use("/api/trips", async (req, res) => {
         try {
           const id = (req.url ?? "/").replace(/^\/+|\/+$/g, "");

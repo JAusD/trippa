@@ -9,10 +9,11 @@ import { MAP_LABELS } from "./providers";
 import { Choice, Field, Text } from "./Editor";
 import { Icon } from "./icons";
 import { fmtDate } from "./model";
+import { CapturePane } from "./CapturePane";
 
 const de = (n: number) => n.toLocaleString("de-DE");
 
-export type ManagerTab = "trips" | "sections" | "vehicles" | "pets";
+export type ManagerTab = "trips" | "sections" | "vehicles" | "pets" | "capture";
 
 interface Props {
   tab: ManagerTab;
@@ -49,11 +50,15 @@ export function TripManager(p: Props) {
             <button className={`tab${p.tab === "pets" ? " on" : ""}`} onClick={() => p.onTab("pets")} disabled={!p.bundle}>
               Haustiere <span className="count">{p.bundle?.trip.pets?.length ?? 0}</span>
             </button>
+            <button className={`tab${p.tab === "capture" ? " on" : ""}`} onClick={() => p.onTab("capture")} title="Plätze aus Searchforsites, Campercontact, park4night, PiNCAMP übernehmen">
+              Plätze übernehmen
+            </button>
           </nav>
           <button className="icon-btn close" onClick={p.onClose} aria-label="Schließen" title="Schließen (Esc)">×</button>
         </div>
         <div className="modal-body">
-          {p.tab === "trips" || !p.bundle ? <TripsPane {...p} />
+          {p.tab === "capture" ? <CapturePane />
+            : p.tab === "trips" || !p.bundle ? <TripsPane {...p} />
             : p.tab === "sections" ? <SectionsPane {...p} bundle={p.bundle} />
             : p.tab === "pets" ? <PetsPane {...p} bundle={p.bundle} />
             : <VehiclesPane {...p} bundle={p.bundle} />}

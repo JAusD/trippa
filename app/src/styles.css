@@ -486,3 +486,13 @@ button.vehicle:hover { border-style: solid; }
 .park-row.fit-nein b { font-weight: 600; color: var(--ink-2); }
 .park-actions { gap: 6px; flex-wrap: wrap; }
 .park-label { color: inherit; margin: 0; }
+
+/* Übernahme aus Stellplatz-Portalen */
+.notice.import-bar { background: var(--sea); cursor: default; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.notice.import-bar .link-btn { color: #fff; text-decoration: underline; }
+.notice.import-bar select { margin-left: 6px; max-width: 220px; }
+.notice.import-bar .muted { opacity: .8; }
+.bookmarklet { display: inline-block; background: var(--sea); color: #fff; padding: 6px 12px; border-radius: 16px; font-weight: 600; text-decoration: none; cursor: grab; }
+.capture-help ol { padding-left: 20px; }
+.capture-help li { margin-bottom: 6px; }
+.capture-help code { word-break: break-all; }
