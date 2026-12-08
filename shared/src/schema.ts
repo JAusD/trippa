@@ -4,7 +4,13 @@ export const Priority = z.enum(["Must", "Should", "Could"]);
 export const DogPolicy = z.enum(["ja", "teils", "nein", "unklar"]);
 export const OpenStatus = z.enum(["offen", "geschlossen", "unbekannt"]);
 export const Verified = z.enum(["quelle", "web", "selbst"]);
-export const SourceKind = z.enum(["park4night", "ioverlander", "eigene", "andere"]);
+export const SourceKind = z.enum(["park4night", "ioverlander", "searchforsites", "campercontact", "pincamp", "eigene", "andere"]);
+export type SourceKind = z.infer<typeof SourceKind>;
+/** Anzeigenamen der Quellen. */
+export const SOURCE_LABEL: Record<SourceKind, string> = {
+  park4night: "Park4Night", ioverlander: "iOverlander", searchforsites: "Searchforsites", campercontact: "Campercontact",
+  pincamp: "PiNCAMP", eigene: "eigene", andere: "andere",
+};
 
 const lat = z.number().min(-90).max(90);
 const lon = z.number().min(-180).max(180);

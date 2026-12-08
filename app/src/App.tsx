@@ -11,10 +11,11 @@ import { InfoCard } from "./InfoCard";
 import { useParking } from "./parking";
 import { PROVIDERS, defaultProvider } from "./providers";
 import type { Change } from "@trippa/shared/browser";
-import { addStage, deleteChanges, draftToChanges, poiDraft, stageDraft, stayDraft, type Draft } from "./Editor";
+import { addStage, captureDraft, deleteChanges, draftToChanges, poiDraft, stageDraft, stayDraft, type Draft } from "./Editor";
+import { useCaptures, type CaptureItem } from "./capture";
 import { createTrip, deleteTrip, save as saveChanges } from "./write";
 import { TripManager, type ManagerTab } from "./TripManager";
-import { addTask, addTripCountry, dropCountryRequest, requestCountryResearch, chosenCountries, removeTripCountry, defaultVehicle, deleteTask, openTaskCount, prefsText, sectionDayText, sectionOf, sectionView, sectionsOf, setTaskStatus, tripNoteFilter, tripPets, tripTasks, type NoteFilter, type TaskItem, type Trip, type TripTask } from "@trippa/shared/browser";
+import { PORTAL_LABEL, findDuplicate, addTask, addTripCountry, dropCountryRequest, requestCountryResearch, chosenCountries, removeTripCountry, defaultVehicle, deleteTask, openTaskCount, prefsText, sectionDayText, sectionOf, sectionView, sectionsOf, setTaskStatus, tripNoteFilter, tripPets, tripTasks, type NoteFilter, type TaskItem, type Trip, type TripTask } from "@trippa/shared/browser";
 import { initialPoiFilter, initialStayFilter, poiVisible, stayVisible, type PoiFilter, type Selection, type StayFilter, type Tab } from "./model";
 import { CountryView, type TaskApi } from "./CountryView";
 import { TasksView } from "./TasksView";
@@ -123,7 +124,37 @@ export function App() {
 
   const changeTab = (t: Tab) => { setTab(t); setSelection(null); closeEditor(); };
 
-  function closeEditor() { setDraft(null); setPicking(false); setEditError(undefined); }
+  function closeEditor() { setDraft(null); setPicking(false); setEditError(undefined); setImporting(null); }
+
+  // Plätze aus Stellplatz-Portalen (Lesezeichen, Tampermonkey, Erweiterung): als vorausgefülltes Formular öffnen
+  const captures = useCaptures();
+  const pendingCapture = captures.items[0] ?? null;
+  /** Das offene Formular stammt aus dieser Übernahme; `dupId`: vorhandener Platz, der ergänzt wird. */
+  const [importing, setImporting] = useState<{ item: CaptureItem; dupId?: string } | null>(null);
+  const openedCapture = useRef<string | null>(null);
+  function openImport(item: CaptureItem, asNew = false) {
+    if (!bundle) return;
+    const dup = asNew ? undefined : findDuplicate(bundle, item.capture);
+    openedCapture.current = item.key;
+    setSelection(null);
+    setPage("karte");
+    setTab("sleep");
+    setSideOpen(true);
+    setEditError(undefined);
+    setDraft(captureDraft(bundle, item.capture, dup));
+    setImporting({ item, dupId: dup?.id });
+    setPicking(item.capture.lat == null);
+  }
+  useEffect(() => {
+    if (!pendingCapture || !bundle || bundle.trip.id !== tripId || !canEdit || draft || manager) return;
+    if (openedCapture.current === pendingCapture.key) return;
+    openImport(pendingCapture);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingCapture?.key, bundle?.trip.id, tripId, canEdit, draft, manager]);
+  async function discardImport(item: CaptureItem) {
+    if (importing?.item.key === item.key) closeEditor();
+    await captures.finish(item);
+  }
 
   /** Änderungen speichern und sofort anzeigen. Gibt false zurück, wenn es nicht geklappt hat. */
   async function commit(changes: Change[]): Promise<boolean> {
@@ -189,7 +220,9 @@ export function App() {
     if (!(await commit(changes))) return;
     const main = changes[0]!;
     const id = main.op === "put" ? main.item.id : undefined;
+    const imported = importing;
     closeEditor();
+    if (imported) await captures.finish(imported.item);
     if (id && draft.kind === "pois") setSelection({ kind: "poi", id });
     if (id && draft.kind === "stays") setSelection({ kind: "stay", id });
     if (draft.kind === "stages") setSelection({ kind: "stage", day: bundle.stages.find((x) => x.id === draft.id)!.day });
@@ -378,6 +411,36 @@ export function App() {
 
       {picking && <div className="notice pick">In die Karte klicken, um die Position zu setzen. <button className="link-btn" onClick={() => setPicking(false)}>Abbrechen</button></div>}
       {notice && <div className="notice" onClick={() => setNotice(undefined)}>{notice}</div>}
+      {captures.error && <div className="notice">{captures.error}</div>}
+      {pendingCapture && (
+        <div className="notice import-bar">
+          {importing ? (
+            <>
+              <span>Platz aus {PORTAL_LABEL[importing.item.capture.portal]} übernehmen
+                {importing.dupId ? <> · <b>schon in der Reise</b>, fehlende Angaben werden ergänzt</> : null}
+                {importing.item.capture.lat == null ? " · keine Position gefunden, bitte in die Karte klicken" : null}
+              </span>
+              {trips.length > 1 && (
+                <label>in
+                  <select value={tripId ?? ""} aria-label="Zielreise" onChange={(e) => { closeEditor(); openedCapture.current = null; setTripId(e.target.value); }}>
+                    {trips.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                </label>
+              )}
+              {importing.dupId && <button className="link-btn" onClick={() => openImport(importing.item, true)}>Trotzdem als neuen Platz anlegen</button>}
+              <button className="link-btn" onClick={() => void discardImport(importing.item)}>Verwerfen</button>
+            </>
+          ) : (
+            <>
+              <span>{captures.items.length === 1 ? "Ein Platz wartet" : `${captures.items.length} Plätze warten`} auf Übernahme: <b>{pendingCapture.capture.name}</b>
+                {!canEdit ? " (bitte anmelden)" : null}</span>
+              {canEdit && bundle && <button className="link-btn" onClick={() => openImport(pendingCapture)}>Formular öffnen</button>}
+              <button className="link-btn" onClick={() => void discardImport(pendingCapture)}>Verwerfen</button>
+            </>
+          )}
+          {captures.items.length > 1 && importing && <span className="muted">+{captures.items.length - 1} weitere</span>}
+        </div>
+      )}
 
       {manager && (
         <TripManager tab={manager} onTab={setManager} trips={trips} bundle={bundle} by={by} canEdit={canEdit} busy={busy}

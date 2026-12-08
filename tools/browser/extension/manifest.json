@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Trippa: Platz übernehmen",
+  "version": "1.0",
+  "description": "Schickt den gerade offenen Platz (Searchforsites, Campercontact, park4night, PiNCAMP) an das lokale Trippa.",
+  "action": { "default_title": "Platz an Trippa schicken" },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://localhost:5173/*", "http://127.0.0.1:5173/*"],
+  "options_ui": { "page": "options.html", "open_in_tab": false }
+}

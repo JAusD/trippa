@@ -1,5 +1,5 @@
 import {
-  dayInSection, dayInSectionText, defaultVehicle, planPoi, prefsText, sectionDayText, sectionOf, sectionsOf, setNight, setStageVehicle, stageVehicle,
+  SOURCE_LABEL, dayInSection, dayInSectionText, defaultVehicle, planPoi, prefsText, sectionDayText, sectionOf, sectionsOf, setNight, setStageVehicle, stageVehicle,
   type Change, type Poi, type Stage, type Stay, type TripBundle, type TripSection,
 } from "@trippa/shared/browser";
 import { Editor, type Draft } from "./Editor";
@@ -344,7 +344,7 @@ function StayCard({ bundle, stay: s, type, onSelect, edit }: { bundle: TripBundl
   const nights = bundle.stages.filter((st) => st.stayId === s.id).map((st) => st.day);
   const v = defaultVehicle(bundle.trip);
   const links = [...s.links];
-  if (s.source.url && !links.some((l) => l.url === s.source.url)) links.unshift({ label: s.source.kind === "park4night" ? "Park4Night" : "Quelle", url: s.source.url });
+  if (s.source.url && !links.some((l) => l.url === s.source.url)) links.unshift({ label: s.source.kind === "eigene" || s.source.kind === "andere" ? "Quelle" : SOURCE_LABEL[s.source.kind], url: s.source.url });
   return (
     <article className="card">
       <CardHead edit={edit}>{s.region ?? ""}{nights.length ? ` · Nacht ${nights.join(", ")}` : ""}</CardHead>

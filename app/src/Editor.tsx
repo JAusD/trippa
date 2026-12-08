@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import {
-  applyChanges, defaultVehicle, distanceKm, newPoi, newStage, newStay, patchItem, planPoi, remove, setNight,
-  type Change, type Poi, type Stage, type Stay, type TripBundle,
+  SOURCE_LABEL, SourceKind, applyChanges, captureMergePatch, captureStayFields, defaultVehicle, distanceKm, newPoi, newStage, newStay, patchItem, planPoi, remove, setNight,
+  type Change, type Poi, type SiteCapture, type Stage, type Stay, type TripBundle,
 } from "@trippa/shared/browser";
 import { Icon } from "./icons";
 import { AMENITIES, PRIOS, type AmenityKey } from "./model";
@@ -22,6 +22,8 @@ export interface StayValues {
   region: string; amenities: Record<AmenityKey, boolean | null>; dogs: Stay["dogs"]; status: Stay["status"];
   season: string; price: string; sizeWarning: string; sizeWarningShort: string; membership: string;
   ownRating: number | null; verified: Stay["verified"]; note: string; links: LinkV[];
+  /** Tag, für den der Platz Nachtplatz werden soll; leer = nichts ändern */
+  night: string;
 }
 export interface StageValues {
   title: string; date: string; km: string; driveTime: string; optional: boolean; note: string; stayId: string; poiIds: string[];
@@ -55,8 +57,25 @@ export function stayDraft(b: TripBundle, x?: Stay, at?: [number, number]): Draft
       dogs: x?.dogs ?? "unklar", status: x?.status ?? "unbekannt", season: s(x?.season), price: s(x?.price),
       sizeWarning: s(x?.sizeWarning), sizeWarningShort: s(x?.sizeWarningShort), membership: s(x?.membership),
       ownRating: x?.ownRating ?? null, verified: x?.verified ?? "selbst", note: s(x?.note), links: x?.links ?? [],
+      night: "",
     },
   };
+}
+
+/**
+ * Formular für einen aus einem Portal übernommenen Platz. Mit `dup` wird der vorhandene Platz bearbeitet und
+ * nur um fehlende Angaben ergänzt (eigene Angaben bleiben), sonst ein neuer Platz vorausgefüllt.
+ */
+export function captureDraft(b: TripBundle, c: SiteCapture, dup?: Stay): Draft {
+  if (dup) return stayDraft(b, { ...dup, ...captureMergePatch(dup, c) } as Stay);
+  const f = captureStayFields(b, c) as Partial<Stay>;
+  const d = stayDraft(b, undefined, f.lat != null && f.lon != null ? [f.lon, f.lat] : undefined);
+  if (d.kind !== "stays") return d;
+  d.values = {
+    ...d.values, name: s(f.name), type: s(f.type), sourceKind: f.source!.kind, sourceId: s(f.source!.id), sourceUrl: s(f.source!.url),
+    amenities: { ...d.values.amenities, ...f.amenities }, dogs: f.dogs ?? "unklar", price: s(f.price), note: s(f.note), verified: "quelle",
+  };
+  return d;
 }
 
 export function stageDraft(st: Stage): Draft {
@@ -122,7 +141,10 @@ export function draftToChanges(b: TripBundle, d: Draft, by: string): Change[] {
       sizeWarningShort: txt(v.sizeWarningShort), membership: txt(v.membership), ownRating: v.ownRating,
       verified: v.verified, note: txt(v.note), links: links(v.links),
     };
-    return [d.id ? patchItem(b, "stays", d.id, fields, by) : { op: "put", kind: "stays", item: newStay(b, dropNull(fields), by) }];
+    const first: Change = d.id ? patchItem(b, "stays", d.id, fields, by) : { op: "put", kind: "stays", item: newStay(b, dropNull(fields), by) };
+    if (!v.night) return [first];
+    const b2 = applyChanges(b, [first]);
+    return [first, ...setNight(b2, Number(v.night), (first as { item: Stay }).item.id, by)];
   }
   const v = d.values;
   if (!v.title.trim()) throw new Error("Bitte einen Titel eingeben.");
@@ -290,6 +312,7 @@ function PoiFields({ bundle: b, d, onChange, onPick, picking }: Props & { d: Ext
 function StayFields({ bundle: b, d, onChange, onPick, picking }: Props & { d: Extract<Draft, { kind: "stays" }> }) {
   const v = d.values;
   const set = (patch: Partial<StayValues>) => onChange({ ...d, values: { ...v, ...patch } });
+  const nights = d.id ? b.stages.filter((st) => st.stayId === d.id).map((st) => st.day) : [];
   return (
     <>
       <Field label="Name"><Text value={v.name} onChange={(name) => set({ name })} autoFocus={!d.id} /></Field>
@@ -306,8 +329,7 @@ function StayFields({ bundle: b, d, onChange, onPick, picking }: Props & { d: Ex
       <Field label="Quelle">
         <div className="row">
           <select value={v.sourceKind} onChange={(e) => set({ sourceKind: e.target.value as StayValues["sourceKind"] })} style={{ flex: "0 0 38%" }}>
-            <option value="park4night">Park4Night</option><option value="ioverlander">iOverlander</option>
-            <option value="eigene">eigene</option><option value="andere">andere</option>
+            {SourceKind.options.map((k) => <option key={k} value={k}>{SOURCE_LABEL[k]}</option>)}
           </select>
           <Text value={v.sourceId} onChange={(sourceId) => set({ sourceId })} placeholder={v.sourceKind === "park4night" ? "Park4Night-Nummer" : "ID (optional)"} disabled={!!d.id && v.sourceKind === "park4night" && d.id.startsWith("p4n-")} />
         </div>
@@ -327,6 +349,17 @@ function StayFields({ bundle: b, d, onChange, onPick, picking }: Props & { d: Ex
           })}
         </div>
       </Field>
+      {b.stages.length > 0 && (
+        <Field label="Als Nacht für" hint={nights.length ? `schon Nacht an Tag ${nights.join(", ")}` : undefined}>
+          <select value={v.night} onChange={(e) => set({ night: e.target.value })}>
+            <option value="">{d.id ? "nicht ändern" : "noch keine Nacht"}</option>
+            {b.stages.map((st) => {
+              const cur = st.stayId && st.stayId !== d.id ? b.stays.find((x) => x.id === st.stayId)?.name : undefined;
+              return <option key={st.id} value={st.day}>Tag {st.day}{st.date ? ` · ${st.date}` : ""} · {st.title}{cur ? ` (statt ${cur})` : ""}</option>;
+            })}
+          </select>
+        </Field>
+      )}
       <Field label="Hund"><Choice value={v.dogs} options={DOGS} onChange={(dogs) => set({ dogs })} /></Field>
       <Field label="Geöffnet zur Reisezeit"><Choice value={v.status} options={[["offen", "offen"], ["geschlossen", "geschlossen"], ["unbekannt", "unbekannt"]]} onChange={(status) => set({ status })} /></Field>
       <Field label="Eigene Wertung">
